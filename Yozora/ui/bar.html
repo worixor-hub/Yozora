@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:">
+<title>bar</title><link rel="stylesheet" href="bar.css"></head>
+<body>
+<div id="tabs"></div>
+<div id="nav">
+  <button id="back" data-title="Back"></button><button id="forward" data-title="Forward"></button>
+  <button id="reload" data-title="Reload"></button><button id="home" data-title="Home"></button>
+  <form id="form"><span id="badge"></span>
+    <input id="address" list="hints" data-ph="Search or enter address" autocomplete="off" spellcheck="false" maxlength="8000">
+    <datalist id="hints"></datalist>
+    <button type="button" id="star" data-title="Bookmark"></button></form>
+  <button id="shield"></button>
+  <button id="mini" data-title="Mini player"></button><button id="menu" data-title="Menu"></button>
+</div>
+<div id="toast" hidden></div>
+<script src="common.js"></script><script src="bar.js"></script>
+</body></html>

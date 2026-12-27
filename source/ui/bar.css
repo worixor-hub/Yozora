@@ -1,0 +1,35 @@
+:root{--accent:#9db4ff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:90px;overflow:hidden;background:#0d0f20;color:#e8eaff;font:13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body.private{background:#1d0f31}
+button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;transition:background .12s}
+button:hover{background:#ffffff18}button:disabled{opacity:.3;cursor:default;background:none}
+.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tabs{display:flex;gap:4px;padding:7px 8px 0;height:40px}
+.tab{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:30px;max-width:230px;padding:0 6px 0 11px;border-radius:11px;background:#ffffff08;overflow:hidden;transition:background .12s}
+.tab:hover{background:#ffffff14}
+.tab.on{background:linear-gradient(#ffffff2b,#ffffff1a);box-shadow:inset 0 0 0 1px #ffffff1f}
+.tab.pinned{flex:0 0 44px}.tab.pinned .name,.tab.pinned .x{display:none}
+.tab img{width:16px;height:16px;border-radius:4px;flex:none}
+.tab .i{width:14px;height:14px}
+.tab .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;opacity:.75}
+.tab .spin{width:13px;height:13px;border-radius:50%;border:2px solid #ffffff30;border-top-color:var(--accent);animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(1turn)}}
+.tab .name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab .x{width:20px;height:20px;border-radius:6px;opacity:.55}.tab .x:hover{opacity:1}
+#add{width:33px;flex:none}
+#nav{display:flex;align-items:center;gap:3px;padding:7px 8px;height:50px}
+#nav>button{min-width:35px;height:34px}
+#form{flex:1;display:flex;align-items:center;background:#ffffff10;border:1px solid #ffffff14;border-radius:18px;height:36px;padding:0 5px 0 13px;margin:0 4px;transition:border-color .15s,box-shadow .15s}
+#form:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px #ffffff12}
+#address{flex:1;background:none;border:0;outline:0;color:inherit;font:inherit;min-width:0}
+#badge{display:flex;align-items:center;gap:5px;margin-right:9px;color:var(--accent);white-space:nowrap}
+#badge .i{width:15px;height:15px}
+#star{width:30px;height:28px}
+#star.on .i{fill:var(--accent);stroke:var(--accent)}
+#shield{gap:4px;padding:0 7px}
+#shield.on{color:var(--accent)}#shield.on .i{fill:#ffffff14}
+#shield.off{opacity:.55}
+#shield b{font-size:11px;font-weight:600}
+#toast{position:fixed;right:10px;top:49px;background:#2a2f55;padding:8px 14px;border-radius:10px;box-shadow:0 4px 14px #0008;max-width:70vw}
+[hidden]{display:none!important}

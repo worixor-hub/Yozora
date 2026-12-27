@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://media.yozora.invalid; media-src https://media.yozora.invalid">
+<title>Yozora</title><link rel="stylesheet" href="app.css"></head>
+<body>
+<canvas id="sky"></canvas><img id="photo" alt="" hidden><video id="film" muted loop playsinline hidden></video>
+<main id="homeView">
+  <div id="clock"></div><div id="date"></div><div id="greet"></div>
+  <form id="search"><input id="q" data-ph="Search or enter address" autocomplete="off" spellcheck="false" maxlength="8000"><button id="go"></button></form>
+  <p id="privateNote" hidden></p>
+  <div id="quick"></div>
+  <div id="chips"></div>
+</main>
+<section id="panel" hidden><div class="card"><header><h1 id="heading"></h1><button id="leave" data-title="Close"></button></header><div id="body"></div></div></section>
+<button id="pause"></button>
+<script src="common.js"></script><script src="wall.js"></script><script src="app.js"></script>
+</body></html>
