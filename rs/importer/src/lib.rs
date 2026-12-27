@@ -1,0 +1,295 @@
+//! Reads bookmarks and history from other browsers on this PC (port of Import.cs).
+//! Deliberately does NOT open their password or cookie stores.
+//! SQLite databases are copied to a temp directory first, so a running source
+//! browser and WAL files cannot corrupt anything.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+use serde_json::Value;
+use yozora_core::{nav, Data, Link, MAX_HISTORY};
+
+const LIMIT: i64 = 5000;
+
+type BoxResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub name: String,
+    pub folder: PathBuf,
+    pub firefox: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct Imported {
+    pub bookmarks: Vec<Link>,
+    pub history: Vec<Link>,
+    pub top: Vec<Link>,
+    pub errors: Vec<String>,
+}
+
+/// Detects installed browser profiles. Read-only directory scan.
+pub fn find(local: &Path, roaming: &Path) -> Vec<Source> {
+    let mut found = Vec::new();
+    let chromium = [
+        ("Brave", "BraveSoftware/Brave-Browser/User Data"),
+        ("Chrome", "Google/Chrome/User Data"),
+        ("Edge", "Microsoft/Edge/User Data"),
+        ("Vivaldi", "Vivaldi/User Data"),
+    ];
+    for (browser, rel) in chromium {
+        let root = local.join(rel);
+        let Ok(entries) = fs::read_dir(&root) else { continue };
+        for dir in entries.filter_map(|e| e.ok()) {
+            let path = dir.path();
+            if !path.is_dir() { continue; }
+            let name = dir.file_name().to_string_lossy().into_owned();
+            if name != "Default" && !name.starts_with("Profile ") { continue; }
+            let has_data = path.join("Bookmarks").exists() || path.join("History").exists();
+            if has_data {
+                found.push(Source { name: format!("{} – {}", browser, name), folder: path, firefox: false });
+            }
+        }
+    }
+    let ff = roaming.join("Mozilla/Firefox/Profiles");
+    if let Ok(entries) = fs::read_dir(&ff) {
+        for dir in entries.filter_map(|e| e.ok()) {
+            let path = dir.path();
+            if path.join("places.sqlite").exists() {
+                found.push(Source {
+                    name: format!("Firefox – {}", dir.file_name().to_string_lossy()),
+                    folder: path,
+                    firefox: true,
+                });
+            }
+        }
+    }
+    found
+}
+
+pub fn read(s: &Source, bookmarks: bool, history: bool) -> Imported {
+    let mut r = Imported::default();
+    if !s.firefox {
+        if bookmarks {
+            let res = chromium_bookmarks(&s.folder.join("Bookmarks"), &mut r.bookmarks);
+            record(&mut r, res);
+        }
+        if history {
+            let res = with_copy(&s.folder.join("History"), |db| {
+                query(db,
+                    "SELECT url,title,last_visit_time FROM urls WHERE hidden=0 ORDER BY last_visit_time DESC LIMIT ?",
+                    &mut r.history, chromium_ms)?;
+                query(db,
+                    "SELECT url,title,last_visit_time FROM urls WHERE hidden=0 ORDER BY visit_count DESC LIMIT ?",
+                    &mut r.top, chromium_ms)
+            });
+            record(&mut r, res);
+        }
+    } else {
+        let res = with_copy(&s.folder.join("places.sqlite"), |db| {
+            if bookmarks {
+                query(db,
+                    "SELECT p.url,b.title,b.dateAdded FROM moz_bookmarks b JOIN moz_places p ON b.fk=p.id \
+                     WHERE b.type=1 ORDER BY b.dateAdded LIMIT ?",
+                    &mut r.bookmarks, firefox_ms)?;
+            }
+            if history {
+                query(db,
+                    "SELECT url,title,last_visit_date FROM moz_places WHERE last_visit_date IS NOT NULL \
+                     ORDER BY last_visit_date DESC LIMIT ?",
+                    &mut r.history, firefox_ms)?;
+                query(db,
+                    "SELECT url,title,last_visit_date FROM moz_places WHERE last_visit_date IS NOT NULL \
+                     ORDER BY visit_count DESC LIMIT ?",
+                    &mut r.top, firefox_ms)?;
+            }
+            Ok(())
+        });
+        record(&mut r, res);
+    }
+    r
+}
+
+fn record<T>(r: &mut Imported, res: BoxResult<T>) {
+    if let Err(e) = res {
+        r.errors.push(e.to_string());
+    }
+}
+
+/// Chromium epoch (micros since 1601) -> unix millis.
+fn chromium_ms(t: i64) -> i64 { t / 1000 - 11_644_473_600_000 }
+/// Firefox epoch (micros since 1970) -> unix millis.
+fn firefox_ms(t: i64) -> i64 { t / 1000 }
+
+/// The other browser may be running, so work on a temporary copy that is removed afterwards.
+fn with_copy(file: &Path, use_db: impl FnOnce(&Connection) -> BoxResult<()>) -> BoxResult<()> {
+    if !file.exists() { return Ok(()); }
+    let dir = std::env::temp_dir().join(format!("yozora-import-{}", rand_tag()));
+    fs::create_dir_all(&dir)?;
+    let result: BoxResult<()> = (|| -> BoxResult<()> {
+        let copy = dir.join("db");
+        for suffix in ["", "-wal", "-journal"] {
+            let from = PathBuf::from(format!("{}{}", file.display(), suffix));
+            if from.exists() {
+                fs::copy(&from, format!("{}{}", copy.display(), suffix))?;
+            }
+        }
+        let conn = Connection::open(&copy)?;
+        use_db(&conn)
+    })();
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
+fn rand_tag() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    format!("{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())
+}
+
+fn query(db: &Connection, sql: &str, into: &mut Vec<Link>, to_ms: impl Fn(i64) -> i64) -> BoxResult<()> {
+    let mut stmt = db.prepare(sql)?;
+    let mut rows = stmt.query_map([LIMIT], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default(), row.get::<_, i64>(2).unwrap_or(0)))
+    })?;
+    for row in rows.by_ref() {
+        let (url, title, time) = row?;
+        if nav::allowed(&url) {
+            into.push(Link { url, title, time: to_ms(time), read: false });
+        }
+    }
+    Ok(())
+}
+
+fn chromium_bookmarks(file: &Path, into: &mut Vec<Link>) -> BoxResult<()> {
+    if !file.exists() { return Ok(()); }
+    let text = fs::read_to_string(file)?;
+    let v: Value = serde_json::from_str(&text)?;
+    let Some(roots) = v.get("roots").and_then(|r| r.as_object()) else { return Ok(()); };
+    for (_, node) in roots {
+        walk(node, into, 0);
+    }
+    Ok(())
+}
+
+fn walk(node: &Value, into: &mut Vec<Link>, depth: usize) {
+    if depth > 500 || into.len() as i64 >= LIMIT { return; }
+    let Some(obj) = node.as_object() else { return };
+    if obj.get("type").and_then(|t| t.as_str()) == Some("url") {
+        if let Some(url) = obj.get("url").and_then(|u| u.as_str()) {
+            if nav::allowed(url) {
+                let title = obj.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                into.push(Link { title: title.into(), url: url.into(), time: 0, read: false });
+            }
+        }
+    }
+    if let Some(children) = obj.get("children").and_then(|c| c.as_array()) {
+        for c in children { walk(c, into, depth + 1); }
+    }
+}
+
+/// Adds what is not there yet. Returns (new bookmarks, new history entries).
+pub fn merge(d: &mut Data, r: Imported) -> (usize, usize) {
+    let mut have: HashSet<String> = d.bookmarks.iter().map(|l| l.url.clone()).collect();
+    let mut b = 0;
+    for l in r.bookmarks {
+        if have.insert(l.url.clone()) { d.bookmarks.push(l); b += 1; }
+    }
+    let mut have: HashSet<String> = d.history.iter().map(|l| l.url.clone()).collect();
+    let mut h = 0;
+    for l in r.history {
+        if have.insert(l.url.clone()) { d.history.push(l); h += 1; }
+    }
+    d.history.sort_by(|x, y| y.time.cmp(&x.time));
+    if d.history.len() > MAX_HISTORY { d.history.truncate(MAX_HISTORY); }
+
+    let mut hosts: HashSet<String> = d.shortcuts.iter().filter_map(|l| url_host(&l.url)).collect();
+    for l in &r.top {
+        if d.shortcuts.len() >= 8 { break; }
+        let Some((scheme, host)) = url_scheme_host(&l.url) else { continue };
+        if !hosts.insert(host.clone()) { continue; }
+        let name = host.strip_prefix("www.").unwrap_or(&host).to_string();
+        d.shortcuts.push(Link { title: name, url: format!("{}://{}/", scheme, host), time: 0, read: false });
+    }
+    (b, h)
+}
+
+fn url_host(url: &str) -> Option<String> {
+    url_scheme_host(url).map(|(_, h)| h)
+}
+
+fn url_scheme_host(url: &str) -> Option<(String, String)> {
+    let u = url::Url::parse(url).ok()?;
+    Some((u.scheme().to_string(), u.host_str()?.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds the same fake Brave + Firefox profiles as source/tests/fixture.py.
+    fn fixture(root: &Path) {
+        let brave = root.join("local/BraveSoftware/Brave-Browser/User Data/Default");
+        let ff = root.join("roaming/Mozilla/Firefox/Profiles/abc.default");
+        fs::create_dir_all(&brave).unwrap();
+        fs::create_dir_all(&ff).unwrap();
+
+        // Brave bookmarks (Grüße / B / javascript: bad one)
+        fs::write(brave.join("Bookmarks"), r#"{"roots":{"bookmark_bar":{"type":"folder","children":[
+            {"type":"url","name":"Gr\u00fc\u00dfe","url":"https://a.example/"},
+            {"type":"folder","children":[{"type":"url","name":"B","url":"https://b.example/x"}]},
+            {"type":"url","name":"bad","url":"javascript:alert(1)"}]}}}"#).unwrap();
+
+        let ct = |ms: i64| (ms + 11_644_473_600_000) * 1000;
+        let conn = Connection::open(brave.join("History")).unwrap();
+        conn.execute_batch("create table urls(url text,title text,visit_count int,last_visit_time int,hidden int)")
+            .unwrap();
+        conn.execute("insert into urls values(?,?,?,?,?)", rusqlite::params![
+            "https://a.example/", "A", 9i64, ct(1_700_000_000_000), 0i64]).unwrap();
+        conn.execute("insert into urls values(?,?,?,?,?)", rusqlite::params![
+            "https://c.example/", "C", 2i64, ct(1_600_000_000_000), 0i64]).unwrap();
+        conn.execute("insert into urls values(?,?,?,?,?)", rusqlite::params![
+            "https://hidden.example/", "H", 1i64, ct(1), 1i64]).unwrap();
+
+        let conn = Connection::open(ff.join("places.sqlite")).unwrap();
+        conn.execute_batch(
+            "create table moz_places(id integer primary key,url text,title text,visit_count int,last_visit_date int);
+             create table moz_bookmarks(fk int,title text,dateAdded int,type int)")
+            .unwrap();
+        conn.execute("insert into moz_places values(1,?,?,?,?)", rusqlite::params![
+            "https://f.example/", "F", 3i64, 1_650_000_000_000_000i64]).unwrap();
+        conn.execute("insert into moz_bookmarks values(?,?,?,?)", rusqlite::params![
+            1i64, "F", 1_650_000_000_000_000i64, 1i64]).unwrap();
+    }
+
+    #[test]
+    fn import_bookmarks_and_history() {
+        let root = std::env::temp_dir().join(format!("yz-import-test-{}", rand_tag()));
+        fixture(&root);
+
+        let found = find(&root.join("local"), &root.join("roaming"));
+        assert_eq!(found.len(), 2, "sources found");
+
+        let mut data = Data::default();
+        for src in &found {
+            let r = read(src, true, true);
+            assert!(r.errors.is_empty(), "no errors {}: {:?}", src.name, r.errors);
+            let (b, h) = merge(&mut data, Imported { bookmarks: r.bookmarks.clone(), history: r.history.clone(), top: r.top.clone(), errors: vec![] });
+            let want = if src.firefox { 1 } else { 2 };
+            assert_eq!(b, want, "new bookmarks {}", src.name);
+            assert_eq!(h, want, "new history {}", src.name);
+            // Second merge adds nothing (dedup).
+            let r2 = read(src, true, true);
+            let (b2, h2) = merge(&mut data, Imported { bookmarks: r2.bookmarks.clone(), history: r2.history.clone(), top: r2.top.clone(), errors: vec![] });
+            assert_eq!(b2 + h2, 0, "no duplicates {}", src.name);
+        }
+
+        assert_eq!(data.bookmarks[0].title, "Grüße", "unicode title");
+        let hn = data.history.iter().find(|l| l.url == "https://a.example/").unwrap();
+        assert_eq!(hn.time, 1_700_000_000_000, "chromium time");
+        assert!(!data.shortcuts.is_empty() && data.shortcuts.len() <= 8, "home shortcuts");
+
+        fs::remove_dir_all(&root).ok();
+    }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "yozora-importer"
+description = "Yozora browser-data import: bookmarks and history from Chrome, Brave, Edge, Vivaldi, Firefox"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+rusqlite = { version = "0.32", features = ["bundled"] }
+yozora-core = { path = "../core" }
+url = { workspace = true }

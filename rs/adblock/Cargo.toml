@@ -1,0 +1,9 @@
+[package]
+name = "yozora-adblock"
+description = "Yozora ad/tracker blocker: Adblock Plus style filter parsing and matching"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+regex = { workspace = true }
+url = { workspace = true }

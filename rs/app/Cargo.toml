@@ -1,0 +1,13 @@
+[package]
+name = "yozora-app"
+description = "Yozora Windows host: Win32 window, WebView2 controller, UI bridge"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "yozora"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+yozora-core = { path = "../core" }
