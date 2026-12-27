@@ -1,0 +1,5 @@
+source/tests/*.exe
+source/tests/fixture/
+target/
+dist/
+*.broken-*
