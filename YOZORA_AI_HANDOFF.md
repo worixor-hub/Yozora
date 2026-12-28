@@ -1,4 +1,28 @@
-# Yozora — AI Handoff (updated 2026-12-28, post Phase-2 recon session #2)
+# Yozora — AI Handoff (updated 2026-12-28, post Phase-2 scaffold session #3)
+
+## Where we are right now (session #3 snapshot — audit anyway)
+**The Phase-2 scaffold EXISTS and RUNS.** `rs/app/src/main.rs` (~795 lines) implements the design below:
+window class `YozoraMain` + child pane class `YozoraPane`, two panes repositioned on WM_SIZE, shared env at `<profile>/Web`, bar+app controllers with profile `"interface"`, both virtual-host mappings (DenyCors), settings-off/nav-lock/deny-permissions wiring, WebMessageReceived bridge → WM_APP deferred dispatch via PostThreadMessageW, DWM attrs 20+35, mutex `Local\YozoraBrowser`. `rs/app/ui/` is a verified-identical copy of `source/ui/`.
+
+**Runtime state (verified via YOZORA_DEBUG log this session):**
+```
+MAPPING ui=…\rs\app\ui media=…\Yozora\Wallpapers r1=Ok(()) r2=Ok(())
+NAVIGATE bar.html -> https://yozora.invalid/bar.html result=Ok(())
+NAVIGATE app.html -> https://yozora.invalid/app.html result=Ok(())
+MSG from_bar=true:  {"c":"ready","a":"","b":""}
+MSG from_bar=false: {"c":"ready","a":"","b":""}
+```
+Both webviews load and post `ready`; taskkill exits cleanly (empty stderr, no panic). Window found via EnumWindows+GetClassNameW (`FindWindowW` returns 0): class `YozoraMain`, title `Yozora`, client 1200×780.
+
+**Uncommitted right now:** `M rs/app/Cargo.toml`, `M rs/app/src/main.rs`, `?? rs/app/ui/`. HEAD = `ef3d52d`. Build clean except one cosmetic warning (`fn Gdi_DWM_ATTR` snake_case, ~main.rs:385).
+
+**Bug found & fixed this session — the `set_wstr` UB panic:** old code did
+`copy_nonoverlapping(s.as_ptr().cast::<u16>(), dst.cast(), s.len())` — a *byte* pointer cast to u16 (alignment precondition violation) copying the UTF-8 **byte** length as a u16 element count. It panicked with `unsafe precondition(s) violated: ptr::copy_nonoverlapping …` at main.rs:59 whenever the already-running MessageBox path ran. Fix (in place now): encode to `Vec<u16>` via `encode_utf16()`, copy `units.len()` elements from the aligned Vec, NUL-terminate at `units.len()`. `wstr()`'s `(len+1)*2` allocation is always sufficient since utf16_len ≤ byte len. **Keep this trio (`wstr`/`set_wstr`/`free_wstr`) as THE marshalling primitive everywhere.**
+
+**Open items / next eyes:**
+- Panes looked blank/unrendered in screenshots (bar+app both dark). Could be a screenshot artifact or real — first thing to check visually; state pushes are still stubs, so bar.js may need the full default-state keys.
+- The mutex branch was hit during one capture run (backtrace frame main.rs:143 = already-running MessageBox) even after taskkill — handle is never closed and a stale instance may have survived. Always `taskkill //F //IM yozora.exe` before launching; if the box appears on a fresh launch, investigate CreateMutexW/GetLastError ordering.
+- Debug telemetry only works via `YOZORA_DEBUG=1` → `%TEMP%\yozora-debug.log`; keep it and read it in a **separate** bash call (see shell recipe).
 
 ## What Yozora is
 A Windows desktop browser: privacy-focused, WebView2-rendered, anime-wallpaper new-tab UI.
@@ -10,10 +34,11 @@ We are porting it to a **Rust workspace** (`rs/`) while preserving every existin
   - `README.txt`, this file
   - `source/` — C# sources (`src/*.cs`: Program/MainForm/Commands/Features/Protection/Blocker/Import/Nav/Store, 1846 lines total) + `ui/*.{html,css,js}` (app.css/html/js, bar.css/html/js, common.js, wall.js), `filters/`, `tests/`
   - `rs/` — Rust workspace; `Yozora/` — Mono-built release copy
-- Git: HEAD = **d24bb5f** "Phase 2 recon: protocol audit + webview2-com/windows deps wired into rs/app" — **working tree CLEAN** (the dep wiring the old handoff called "uncommitted WIP" is in fact committed)
-- `cd rs && cargo test --workspace` re-run this session → **core 8/8, adblock 4/4, importer 1/1 — ALL GREEN**
+- Git: HEAD = **ef3d52d** "Handoff: session-2 recon findings"; working tree dirty with the uncommitted scaffold (see snapshot above)
+- `cd rs && cargo test --workspace` → **core 8/8, adblock 4/4, importer 1/1 — ALL GREEN**
 - Toolchain: cargo/rustc 1.101.0, host x86_64-pc-windows-msvc, VS 2022 Build Tools, WebView2 Runtime 159.0.4402.78 installed
-- **`rs/app/src/main.rs` is still the Phase-1 stub (~5 lines). Zero app code written.** The next action is writing the scaffold (design below — it was fully worked out this session but not yet typed).
+- Profile dirs already created by the scaffold: `%LOCALAPPDATA%\Yozora\Web\EBWebView\WV2Profile_interface` (+ `_sites`)
+- `rs/app/Cargo.toml` windows features now include Win32_System_LibraryLoader, Win32_Graphics_Gdi, Win32_UI_Input_KeyboardAndMouse on top of the session-2 list; **Win32_System_Registry still missing** (commands layer)
 
 ### What session #2 audited against actual files (all confirmed)
 - Read `webview2-com 0.39.1/examples/sample.rs` in full — canonical env/controller/message-loop template (details under "Scaffold design").
@@ -79,8 +104,8 @@ Single-threaded, no mpsc plumbing: plain `GetMessageW` loop + WndProc; App state
 - DWM attr 20=1 dark; Win11 attr 35 caption color raw int `0x00200f0d` (verify visually)
 - Window default 1200×780×scale, min 640×420×scale, centered, bg #0E1020
 
-## Phase 2 plan (in priority order; scaffold NOT yet written — design above is ready to type)
-1. **Scaffold `rs/app`** per "Scaffold design" section: window → env → bar+app controllers (profile interface) → mappings → bridge echo (`send('ready')` already in both pages) → DWM dark titlebar + caption color → mutex. Copy source/ui→rs/app/ui, commit. Verify visually (run rs/target/debug/yozora.exe).
+## Phase 2 plan (in priority order)
+1. ~~Scaffold~~ **DONE & runtime-verified** — remaining: confirm panes render visually (not blank), fill state-push stubs with full default keys so bar.js renders, then **commit the scaffold + ui/ + fixes**.
 2. **Port MainForm behavior**: Tab{id,url,title,is_private,pinned,home,loading,view(Option<controller+core>),upgraded,navigating,page_host,icon,blocked}, Add/NewTab/Open/Select/Show/CloseTab/Cycle, Guard (httpsOnly loop-breaker + blockedUrl panel), Persist + 1500 ms debounce save timer (WM_TIMER or PeekMessage timeout), RestoreSession. Site-tab creation with sites/private profiles + all site events incl. NewWindowRequested deferral dance.
 3. **Real session restore**: additive camelCase keys only — e.g. Data `active:<tabId>` and/or a `window:{x,y,w,h,maximized}` object, plus per-Saved nothing new (pinned already there); `#[serde(default)]` everywhere; test against populated profile backup (`data.backup-2026-12-27.json` at repo root).
 4. **Filter lists + shield**: wire Blocker file loading into yozora-adblock (lists above), WebResourceRequested 403s, DOMContentLoaded CSS+YouTube injection, FaviconChanged icons, ToggleShield→allowAds, UpdateFilters download+validate thread, count badge via state push. Add `Win32_System_Registry` feature when doing startup toggle.
@@ -95,6 +120,17 @@ Single-threaded, no mpsc plumbing: plain `GetMessageW` loop + WndProc; App state
 
 ## Environment gotchas (Git-Bash on Windows)
 - Path mangling: builds/runs via `MSYS_NO_PATHCONV=1 cmd /c '...'`.
+- **Output-capture rule (learned the hard way, ~90 failed attempts):** a backgrounded run whose stdout is redirected (`… yozora.exe 2>&1' > /tmp/bt.txt &`) must be killed in one bash call and the file read in a **SEPARATE** call — same-call `grep`/`wc` returns "(no output)" or 0 bytes. Recipe:
+  ```bash
+  # call 1: run + kill
+  cd /c/Users/moham/Downloads/Yozora/rs/target/debug && \
+    MSYS_NO_PATHCONV=1 cmd /c 'set RUST_BACKTRACE=full&& set YOZORA_DEBUG=1&& yozora.exe 2>&1' > /tmp/bt.txt &
+  sleep 8; taskkill //F //IM yozora.exe >/dev/null 2>&1
+  # call 2 (MUST be separate):
+  wc -c /tmp/bt.txt && cat /tmp/bt.txt | head -20 && cat "$TEMP/yozora-debug.log"
+  ```
+- `cmd /c 'start "" …'` hangs → use `(./yozora.exe &)`; PowerShell probes must be `.ps1` files in `%TEMP%` run with `-File`; `FindWindowW` fails on the main window → EnumWindows+GetClassNameW.
+- Rebuild needs the app killed first (os error 5): `taskkill //F //IM yozora.exe` before cargo build.
 - C# csc.exe is **C# 5** only; raw strings with `"#` need r##"..."##.
 - sqlite P/Invoke flags `6`; INSERT steps return 101 (Import.cs pattern).
 - regex crate: iterate `.chars()` not bytes.
@@ -115,7 +151,7 @@ git log --oneline                        # 7d7cd28 → 43eee70 → e610a53 → 2
 ```
 
 ## First actions for the next AI
-1. `git status` + `cargo test --workspace` — expect clean, green.
-2. Re-read this file's "Scaffold design" section and sample.rs (`~/.cargo/registry/src/index.crates.io-*/webview2-com-0.39.1/examples/sample.rs`) for the boilerplate shapes (env create via wait_for_async_operation+mpsc; WndProc off GWLP_USERDATA; CoTaskMemPWSTR both directions).
-3. Write `rs/app/src/main.rs` scaffold exactly per design: mutex → DPI → window + two child panes → shared env (<profile>/Web) → bar+app controllers (profile "interface") → virtual-host mappings → settings-off + nav lock + deny permissions → WebMessageReceived bridge with WM_APP deferred dispatch → Post stubs → echo test (bar 'ready' → toast; app 'ready' → data stub). Copy source/ui → rs/app/ui. DWM attrs 20+35. Run and verify visually, then **commit**.
-4. Then Phase 2 steps 2–6 above, one commit per feature.
+1. `git status` (expect M Cargo.toml, M main.rs, ?? rs/app/ui/) + `cargo test --workspace` green; read this file's session-3 snapshot.
+2. Run the app with YOZORA_DEBUG=1 using the two-call capture recipe; check `%TEMP%\yozora-debug.log` shows MAPPING/NAVIGATE/MSG-ready, and screenshot the window (PrintWindow via a .ps1) to settle whether bar/app panes actually render or are blank. Fix whatever is blank (pane sizing in WM_SIZE / state-push stub completeness — fill ALL `{t:"state"}` keys with defaults per the protocol section).
+3. **Commit** scaffold + ui/ + set_wstr fix.
+4. Then Phase 2 steps 2–6 above, one commit per feature: MainForm behavior/tabs/Guard/Persist → session restore (additive camelCase keys) → filters+shield → importer UI → commands layer.
