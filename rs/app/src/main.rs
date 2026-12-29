@@ -123,6 +123,7 @@ struct App {
     appw: Option<Internal>,
     bar_ready: bool,
     app_ready: bool,
+    destroyed: bool,
     /// Commands deferred out of WebView2 event callbacks (C# BeginInvoke), drained
     /// in the message loop on WM_YOZORA. Closures may push more; drain until empty.
     queue: VecDeque<Box<dyn FnOnce()>>,
@@ -151,6 +152,7 @@ fn main() {
                 w!("Yozora"),
                 WindowsAndMessaging::MB_OK,
             );
+            free_wstr(text);
         }
         return;
     }
@@ -259,14 +261,14 @@ fn run() -> R<()> {
         let mut dark = 1i32;
         let _ = DwmSetWindowAttribute(
             hwnd,
-            Gdi_DWM_ATTR(20),
+            gdi_dwm_attr(20),
             std::ptr::addr_of_mut!(dark).cast(),
             std::mem::size_of::<i32>() as u32,
         );
         let mut caption = 0x00200f0di32;
         let _ = DwmSetWindowAttribute(
             hwnd,
-            Gdi_DWM_ATTR(35),
+            gdi_dwm_attr(35),
             std::ptr::addr_of_mut!(caption).cast(),
             std::mem::size_of::<i32>() as u32,
         );
@@ -282,7 +284,7 @@ fn run() -> R<()> {
             Default::default(),
             w!("YozoraPane"),
             w!(""),
-            WindowsAndMessaging::WS_CHILD,
+            WindowsAndMessaging::WS_CHILD | WindowsAndMessaging::WS_VISIBLE | WindowsAndMessaging::WS_CLIPCHILDREN,
             0,
             0,
             10,
@@ -296,7 +298,7 @@ fn run() -> R<()> {
             Default::default(),
             w!("YozoraPane"),
             w!(""),
-            WindowsAndMessaging::WS_CHILD,
+            WindowsAndMessaging::WS_CHILD | WindowsAndMessaging::WS_VISIBLE | WindowsAndMessaging::WS_CLIPCHILDREN,
             0,
             10,
             10,
@@ -323,6 +325,7 @@ fn run() -> R<()> {
             appw: None,
             bar_ready: false,
             app_ready: false,
+            destroyed: false,
             queue: VecDeque::new(),
         });
         let ptr = Box::into_raw(app);
@@ -360,11 +363,15 @@ fn run() -> R<()> {
 
     // ---- message loop: drain deferred commands on WM_YOZORA, else GetMessage ----
     let mut msg = MSG::default();
-    loop {
+    let res = loop {
         let mut ran = false;
-        while let Some(f) = unsafe { (*ptr).queue.pop_front() } {
+        while !unsafe { (*ptr).destroyed } {
+            let Some(f) = (unsafe { (*ptr).queue.pop_front() }) else { break };
             f();
             ran = true;
+        }
+        if unsafe { (*ptr).destroyed } {
+            break Ok(());
         }
         if ran {
             continue; // handlers may queue more (commands can toast/push state)
@@ -382,11 +389,14 @@ fn run() -> R<()> {
                 }
             }
         }
-    }
+    };
+    // Reclaim App only after the loop exits so WM_DESTROY never frees under ptr.
+    unsafe { drop(Box::from_raw(ptr)) };
+    res
 }
 
 /// DWMWINDOWATTRIBUTE by number (20 = use dark mode, 35 = caption colour on Win11).
-fn Gdi_DWM_ATTR(n: i32) -> windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE {
+fn gdi_dwm_attr(n: i32) -> windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE {
     windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(n)
 }
 
@@ -451,12 +461,14 @@ extern "system" fn window_proc(
                 LRESULT(0)
             }
             WindowsAndMessaging::WM_DESTROY => {
-                // Close controllers first, then release the App box.
+                // Close controllers and mark destroyed; main() drops the App box after the loop exits.
                 let data =
                     WindowsAndMessaging::GetWindowLongPtrW(hwnd, WindowsAndMessaging::GWLP_USERDATA);
                 if data != 0 {
                     WindowsAndMessaging::SetWindowLongPtrW(hwnd, WindowsAndMessaging::GWLP_USERDATA, 0);
-                    let mut app = Box::from_raw(data as *mut App);
+                    let app = &mut *(data as *mut App);
+                    app.destroyed = true;
+                    app.queue.clear();
                     for slot in [app.bar.take(), app.appw.take()] {
                         if let Some(i) = slot {
                             let _ = i.controller.Close();
