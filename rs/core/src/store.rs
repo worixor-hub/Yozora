@@ -104,6 +104,38 @@ pub struct Data {
     pub notes: String,
 }
 
+/// MoveFileExW(tmp, dst, MOVEFILE_REPLACE_EXISTING) — the NTFS-atomic equivalent
+/// of C# File.Replace. On Windows an error propagates to save()'s caller (the old
+/// data.json stays untouched; a stray data.json.tmp may remain). The non-Windows
+/// build keeps the old remove+rename behavior.
+#[cfg(windows)]
+fn replace_file_w(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING};
+
+    fn wide(p: &Path) -> Vec<u16> {
+        let mut v: Vec<u16> = p.as_os_str().encode_wide().collect();
+        v.push(0);
+        v
+    }
+    unsafe {
+        MoveFileExW(
+            windows::core::PCWSTR(wide(tmp).as_ptr()),
+            windows::core::PCWSTR(wide(dst).as_ptr()),
+            MOVEFILE_REPLACE_EXISTING,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn replace_file_w(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    if dst.exists() {
+        fs::remove_file(dst)?;
+    }
+    fs::rename(tmp, dst)
+}
+
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -147,14 +179,23 @@ impl Store {
 
     pub fn save(&self) -> std::io::Result<()> {
         let json = serde_json::to_string(&self.data).unwrap_or_default();
-        // Atomic replace: write tmp, then rename over the target (std uses
-        // MoveFileEx REPLACE_EXISTING on Windows).
-        let tmp = format!("{}.tmp", self.file.display());
-        fs::write(&tmp, json.as_bytes())?;
-        if self.file.exists() {
-            fs::remove_file(&self.file)?;
+        // Atomic replace, port of Store.cs Save(): write tmp, flush to disk,
+        // then File.Replace (MoveFileExW REPLACE_EXISTING — one atomic step on
+        // NTFS) when the target exists, else plain rename. The old code did
+        // remove_file + rename, leaving a window where data.json didn't exist.
+        let tmp = self.file.with_extension("json.tmp");
+        {
+            use std::io::Write;
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(json.as_bytes())?;
+            f.sync_all()?; // flush before the replace so a crash can't leave an empty target
         }
-        fs::rename(&tmp, &self.file)
+        if self.file.exists() {
+            replace_file_w(&tmp, &self.file)?;
+        } else {
+            fs::rename(&tmp, &self.file)?;
+        }
+        Ok(())
     }
 
     pub fn visit(&mut self, url: &str, title: &str) {

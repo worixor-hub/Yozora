@@ -145,6 +145,24 @@ pub fn loc<'a>(app: &App, en: &'a str, de: &'a str) -> &'a str {
     }
 }
 
+/// Cross-thread variant of `defer`: only the raw pointer value and a closure cross
+/// to this function; both are used on the UI thread — the closure runs in the message
+/// loop (where App is touched freely), and (*ptr).thread_id is read here just to post
+/// WM_YOZORA. Same contract as every other defer() caller that passes `move |...| {...}`
+/// capturing ptr from a WebView2 event callback.
+pub unsafe fn defer_raw(ptr: *mut App, f: impl FnOnce() + 'static) {
+    if (*ptr).destroyed {
+        return;
+    }
+    (*ptr).queue.push_back(Box::new(f));
+    let _ = WindowsAndMessaging::PostThreadMessageW(
+        (*ptr).thread_id,
+        WM_YOZORA,
+        WPARAM::default(),
+        LPARAM::default(),
+    );
+}
+
 pub fn defer(ptr: *mut App, f: impl FnOnce() + 'static) {
     unsafe {
         if (*ptr).destroyed {
@@ -158,6 +176,42 @@ pub fn defer(ptr: *mut App, f: impl FnOnce() + 'static) {
             LPARAM::default(),
         );
     }
+}
+
+// ---------- filter lists (port of Protection.cs LoadFilters) ----------
+
+/// C# Protection.cs Lists — the three EasyList files, in load order.
+pub const FILTER_LISTS: [&str; 3] = ["easylist.txt", "easyprivacy.txt", "easylist-germany.txt"];
+
+/// C# FilterFile: <profile>/Filters/<name> if it exists, else exe_dir/filters/<name>.
+pub fn filter_file(app: &App, name: &str) -> PathBuf {
+    let updated = app.store.folder.join("Filters").join(name);
+    if updated.exists() {
+        return updated;
+    }
+    app.exe_dir.join("filters").join(name)
+}
+
+/// C# LoadFilters on a worker thread; the result is delivered back through defer()
+/// because App lives on the UI thread. Blocker::load skips files that don't exist.
+pub fn load_filters_async(ptr: *mut App) {
+    let paths: Vec<PathBuf> = unsafe { FILTER_LISTS.iter().map(|n| filter_file(&*ptr, n)).collect() };
+    // The pointer crosses the thread boundary but is only ever dereferenced on
+    // the UI thread (C# Task.Run(() => Blocker.Load) + PushApp back on the form).
+    let raw = ptr as usize; // Send wrapper; cast back inside defer_raw's caller.
+    std::thread::spawn(move || {
+        let result = yozora_adblock::Blocker::load(paths).map(Arc::new);
+        unsafe {
+            let ptr = (raw as *mut App);
+            defer_raw(ptr, move || match result {
+                Ok(blocker) => {
+                    (*ptr).blocker = Some(blocker);
+                    commands::push_app(&*ptr);
+                }
+                Err(e) => toast(&*ptr, &format!("Ad blocker lists could not be loaded: {e}")),
+            });
+        }
+    });
 }
 
 pub fn post(core: &ICoreWebView2, value: &Value) {
@@ -429,6 +483,10 @@ fn run() -> R<()> {
 
     // Restore session (or open a single fresh home tab).
     tabs::restore_session(ptr);
+
+    // C# MainForm.Load calls LoadFilters() before InitInternal; here the window is
+    // already up, so kick it off after restore — same background-load semantics.
+    load_filters_async(ptr);
 
     // Message loop: drain deferred commands on WM_YOZORA, else GetMessage.
     let mut msg = MSG::default();
