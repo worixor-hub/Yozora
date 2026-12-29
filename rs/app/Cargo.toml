@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 serde_json = { workspace = true }
+ureq = "2"
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Globalization", "Win32_UI_HiDpi", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Globalization", "Win32_UI_HiDpi", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
 yozora-core = { path = "../core" }
+yozora-adblock = { path = "../adblock" }
+yozora-importer = { path = "../importer" }
