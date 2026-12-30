@@ -249,11 +249,19 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
             }
         }
         "home" => {
-            if let Some(t) = tabs::active_tab_mut(app) {
-                t.home = true;
+            // Night task 7: a configured homepage opens in the active tab, otherwise
+            // the built-in home pane (C# has no homepage setting, this is new).
+            let homepage = app.store.data.settings.homepage.clone();
+            if !homepage.is_empty() {
+                let private = tabs::active_tab(app).map(|t| t.is_private).unwrap_or(false);
+                tabs::open_url(ptr, Some(homepage), false, private);
+            } else {
+                if let Some(t) = tabs::active_tab_mut(app) {
+                    t.home = true;
+                }
+                app.panel.clear();
+                tabs::show_active(ptr);
             }
-            app.panel.clear();
-            tabs::show_active(ptr);
         }
         "panel" => {
             let next = if app.panel == a { "" } else { a.as_str() };
@@ -429,6 +437,8 @@ fn set_setting(ptr: *mut App, key: &str, value: &str) {
                 s.engine = value.into();
             }
         }
+        // Night task 7: homepage URL for the Home button (empty = built-in home pane).
+        "homepage" => s.homepage = value.trim().chars().take(2048).collect(),
         "wallpaper" => s.wallpaper = value.into(),
         "accent" => {
             if is_hex_color(value) {

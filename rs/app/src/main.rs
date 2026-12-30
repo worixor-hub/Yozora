@@ -1420,8 +1420,12 @@ pub fn on_run_import(ptr: *mut App, name: String, what: String) {
         std::thread::spawn(move || {
             let marks = what.contains("bookmarks");
             let hist = what.contains("history");
-            let mut r = yozora_importer::read(&source, marks, hist);
+            let eng = what.contains("searchengine");
+            let hp = what.contains("homepage");
+            let mut r = yozora_importer::read_opts(&source, marks, hist, eng, hp);
             let errors = std::mem::take(&mut r.errors);
+            let engine = r.engine.take();
+            let homepage = r.homepage.take();
             // unsafe block: the outer `unsafe` fn body already covers this scope.
             {
                 let ptr = raw as *mut App;
@@ -1439,6 +1443,21 @@ pub fn on_run_import(ptr: *mut App, name: String, what: String) {
                         h,
                         loc(app, " history entries added.", " Verlaufseinträge hinzugefügt."),
                     );
+                    // Night task 7: apply the per-source switches the page sent.
+                    if let Some(engine) = engine {
+                        app.store.data.settings.engine = engine.clone();
+                        result.push_str(&format!(" {}", loc(app, "Search engine:", "Suchmaschine:")));
+                        result.push(' ');
+                        result.push_str(&engine);
+                        result.push('.');
+                    }
+                    if let Some(hp) = homepage {
+                        app.store.data.settings.homepage = hp.clone();
+                        result.push_str(&format!(" {}", loc(app, "Homepage:", "Startseite:")));
+                        result.push(' ');
+                        result.push_str(&hp);
+                        result.push('.');
+                    }
                     if !errors.is_empty() {
                         result.push(' ');
                         result.push_str(loc(app, "Problem: ", "Problem: "));

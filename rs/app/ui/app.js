@@ -6,7 +6,7 @@ const wall = new Wallpaper($('#sky'));
 $('#go').append(icon('arrow'));
 $('#leave').append(icon('close'));
 const thumbs = {};
-let importFrom = '', importBookmarks = true, importHistory = true;
+let importFrom = '', importBookmarks = true, importHistory = true, importEngine = true, importHome = true;
 function thumb(id) {
   if (!thumbs[id]) {
     const c = document.createElement('canvas');
@@ -123,7 +123,7 @@ const PANELS = {
     return [box, list];
   }],
   import: ['Import from another browser', () => {
-    const note = el('p', { className: 'note', textContent: tr('Bookmarks and history are copied. Passwords and logins are never read.') });
+    const note = el('p', { className: 'note', textContent: tr('Bookmarks, history, the search engine and the homepage are copied. Passwords and logins are never read.') });
     if (!data.sources.length) return [note, el('p', { textContent: tr('No other browser was found on this PC.') })];
     if (!data.sources.includes(importFrom)) importFrom = data.sources[0];
     const list = el('div', { className: 'sources' }, ...data.sources.map(n => {
@@ -137,11 +137,12 @@ const PANELS = {
       return setting('', label, c);
     };
     const go = button(data.importing ? 'Importing…' : 'Import', () => {
-      const what = [importBookmarks && 'bookmarks', importHistory && 'history'].filter(Boolean).join(',');
+      const what = [importBookmarks && 'bookmarks', importHistory && 'history', importEngine && 'searchengine', importHome && 'homepage'].filter(Boolean).join(',');
       if (what) send('import', importFrom, what);
     }, 'primary');
     go.disabled = data.importing;
     return [note, list, box('Bookmarks', importBookmarks, v => importBookmarks = v), box('History', importHistory, v => importHistory = v),
+      box('Search engine', importEngine, v => importEngine = v), box('Homepage', importHome, v => importHome = v),
       el('small', { textContent: tr('Close the other browser first for the best result.') }), go,
       ...(data.importResult ? [el('p', { className: 'result', textContent: data.importResult })] : [])];
   }],
@@ -159,6 +160,8 @@ const PANELS = {
     color.onchange = () => send('set', 'accent', color.value);
     const name = el('input', { type: 'text', value: s.name || '', maxLength: 30 });
     name.onchange = () => send('set', 'name', name.value);
+    const hp = el('input', { type: 'text', value: s.homepage || '', maxLength: 2048, placeholder: tr('https://…') });
+    hp.onchange = () => send('set', 'homepage', hp.value);
     const update = button(data.updating ? 'Updating…' : 'Update filter lists', () => send('updateFilters'));
     update.disabled = data.updating;
     const head = t => el('h2', { textContent: tr(t) });
@@ -171,6 +174,7 @@ const PANELS = {
       head('General'), choice('engine', 'Search engine', s.engine, [['ddg', 'DuckDuckGo'], ['google', 'Google'], ['bing', 'Bing'], ['startpage', 'Startpage']]),
       check('restore', 'Restore tabs on start', s.restore), check('rememberClosed', 'Remember closed tabs', s.rememberClosed),
       check('autoMini', 'Automatic mini player', s.autoMini), check('', 'Start with Windows', data.startup, 'startup'),
+      setting('homepage', 'Homepage', hp),
       button('Import from another browser', () => send('panel', 'import'))];
   }],
   blocked: ['Blocked', () => [el('p', { textContent: tr('This site does not offer a secure connection, so it was not opened.') }),

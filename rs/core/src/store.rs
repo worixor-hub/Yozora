@@ -48,6 +48,8 @@ pub struct Saved {
 pub struct Settings {
     pub lang: String,
     pub engine: String,
+    /// Night task 7: homepage URL opened by the Home button (empty = built-in home pane).
+    pub homepage: String,
     pub wallpaper: String,
     #[serde(rename = "customFile")]
     pub custom_file: String,
@@ -74,6 +76,7 @@ impl Default for Settings {
         Self {
             lang: "en".into(),
             engine: "ddg".into(),
+            homepage: String::new(),
             wallpaper: "starfall".into(),
             custom_file: String::new(),
             accent: "#9db4ff".into(),

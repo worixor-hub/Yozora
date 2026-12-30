@@ -31,6 +31,10 @@ pub struct Imported {
     pub history: Vec<Link>,
     pub top: Vec<Link>,
     pub errors: Vec<String>,
+    /// Night task 7: default search engine key of the source profile (ddg/google/bing/startpage).
+    pub engine: Option<String>,
+    /// Night task 7: homepage URL of the source profile, http(s)/file only.
+    pub homepage: Option<String>,
 }
 
 /// Detects installed browser profiles. Read-only directory scan.
@@ -73,6 +77,12 @@ pub fn find(local: &Path, roaming: &Path) -> Vec<Source> {
 }
 
 pub fn read(s: &Source, bookmarks: bool, history: bool) -> Imported {
+    read_opts(s, bookmarks, history, false, false)
+}
+
+/// Night task 7: like read() but can also pull the source's default search
+/// engine and homepage when the flags are set.
+pub fn read_opts(s: &Source, bookmarks: bool, history: bool, engine: bool, homepage: bool) -> Imported {
     let mut r = Imported::default();
     if !s.firefox {
         if bookmarks {
@@ -90,7 +100,24 @@ pub fn read(s: &Source, bookmarks: bool, history: bool) -> Imported {
             });
             record(&mut r, res);
         }
+        if engine {
+            // Chromium default search engine: default_search_provider_data.template_url_data.url
+            // in "Secure Preferences", falling back to "Preferences". The "Web Data"
+            // keywords table is NOT used: its first enabled row is not the default.
+            let url = default_search_url(&s.folder);
+            if let Some(url) = url {
+                if let Some(key) = engine_from_url(&url) {
+                    r.engine = Some(key);
+                }
+            }
+        }
+        if homepage {
+            if let Some(hp) = chromium_homepage(&s.folder) {
+                r.homepage = Some(hp);
+            }
+        }
     } else {
+        let prefs = db_prefs_text(s);
         let res = with_copy(&s.folder.join("places.sqlite"), |db| {
             if bookmarks {
                 query(db,
@@ -108,11 +135,104 @@ pub fn read(s: &Source, bookmarks: bool, history: bool) -> Imported {
                      ORDER BY visit_count DESC LIMIT ?",
                     TOP_LIMIT, &mut r.top, firefox_ms)?;
             }
+            if engine {
+                let name = pref_value(&prefs, "browser.search.order.1")
+                    .or_else(|| pref_value(&prefs, "browser.search.defaultengine"));
+                if let Some(name) = name {
+                    r.engine = engine_from_name(&name);
+                }
+            }
+            if homepage {
+                if let Some(hp) = pref_value(&prefs, "browser.startup.homepage") {
+                    if usable_homepage(&hp) {
+                        r.homepage = Some(hp);
+                    }
+                }
+            }
             Ok(())
         });
         record(&mut r, res);
     }
     r
+}
+
+/// Reads the profile's prefs.js (UTF-8 or UTF-16, BOM or not). Empty when missing.
+fn db_prefs_text(s: &Source) -> String {
+    let file = s.folder.join("prefs.js");
+    let Ok(bytes) = fs::read(&file) else { return String::new() };
+    match bytes.first() {
+        Some(0xFF) if bytes.get(1) == Some(&0xFE) => String::from_utf16_lossy(
+            &bytes[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<u16>>(),
+        ),
+        Some(0xFE) if bytes.get(1) == Some(&0xFF) => String::from_utf16_lossy(
+            &bytes[2..].chunks(2).map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<u16>>(),
+        ),
+        _ => String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+/// One `user_pref("key", "value");` line out of prefs.js text.
+fn pref_value(text: &str, key: &str) -> Option<String> {
+    let needle = format!("user_pref(\"{}\", \"", key);
+    let start = text.find(&needle)? + needle.len();
+    let rest = &text[start..];
+    let end = rest.find("\"")?;
+    Some(rest[..end].to_string())
+}
+
+/// Chromium default search engine URL: Secure Preferences first, then Preferences.
+fn default_search_url(folder: &Path) -> Option<String> {
+    for name in ["Secure Preferences", "Preferences"] {
+        let Ok(text) = fs::read_to_string(folder.join(name)) else { continue };
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+        let url = v.get("default_search_provider_data")
+            .and_then(|d| d.get("template_url_data"))
+            .and_then(|u| u.get("url"))
+            .and_then(|u| u.as_str())?;
+        let url = url.trim().to_string();
+        if !url.is_empty() {
+            return Some(url);
+        }
+    }
+    None
+}
+
+/// Chromium Preferences file -> homepage URL, when one is actually set.
+fn chromium_homepage(folder: &Path) -> Option<String> {
+    let text = fs::read_to_string(folder.join("Preferences")).ok()?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let v: Value = serde_json::from_str(text).ok()?;
+    if v.get("homepage_is_newtabpage").and_then(|x| x.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    let hp = v.get("homepage")?.as_str()?.trim().to_string();
+    usable_homepage(&hp).then_some(hp)
+}
+
+/// http(s)/file homepage only — about:home, chrome://newtab etc. are skipped.
+fn usable_homepage(hp: &str) -> bool {
+    hp.starts_with("http://") || hp.starts_with("https://") || hp.starts_with("file:///")
+}
+
+/// Maps a Chromium keyword URL (…?q={searchTerms}) onto a Yozora engine key.
+fn engine_from_url(url: &str) -> Option<String> {
+    let u = url.to_ascii_lowercase();
+    if u.contains("duckduckgo.com") { return Some("ddg".into()); }
+    if u.contains("bing.com") { return Some("bing".into()); }
+    if u.contains("startpage.com") { return Some("startpage".into()); }
+    if u.contains("google.") { return Some("google".into()); }
+    None
+}
+
+/// Maps a Firefox engine name (browser.search.order.1) onto a Yozora engine key.
+fn engine_from_name(name: &str) -> Option<String> {
+    let n = name.to_ascii_lowercase();
+    if n.contains("duckduckgo") || n.contains("ddg") { return Some("ddg".into()); }
+    if n.contains("bing") { return Some("bing".into()); }
+    if n.contains("startpage") { return Some("startpage".into()); }
+    if n.contains("google") { return Some("google".into()); }
+    None
 }
 
 fn record<T>(r: &mut Imported, res: BoxResult<T>) {
@@ -334,13 +454,13 @@ mod tests {
         for src in &found {
             let r = read(src, true, true);
             assert!(r.errors.is_empty(), "no errors {}: {:?}", src.name, r.errors);
-            let (b, h) = merge(&mut data, Imported { bookmarks: r.bookmarks.clone(), history: r.history.clone(), top: r.top.clone(), errors: vec![] });
+            let (b, h) = merge(&mut data, Imported { bookmarks: r.bookmarks.clone(), history: r.history.clone(), top: r.top.clone(), errors: vec![], ..Default::default() });
             let want = if src.firefox { 1 } else { 2 };
             assert_eq!(b, want, "new bookmarks {}", src.name);
             assert_eq!(h, want, "new history {}", src.name);
             // Second merge adds nothing (dedup).
             let r2 = read(src, true, true);
-            let (b2, h2) = merge(&mut data, Imported { bookmarks: r2.bookmarks.clone(), history: r2.history.clone(), top: r2.top.clone(), errors: vec![] });
+            let (b2, h2) = merge(&mut data, Imported { bookmarks: r2.bookmarks.clone(), history: r2.history.clone(), top: r2.top.clone(), errors: vec![], ..Default::default() });
             assert_eq!(b2 + h2, 0, "no duplicates {}", src.name);
         }
 
@@ -348,6 +468,62 @@ mod tests {
         let hn = data.history.iter().find(|l| l.url == "https://a.example/").unwrap();
         assert_eq!(hn.time, 1_700_000_000_000, "chromium time");
         assert!(!data.shortcuts.is_empty() && data.shortcuts.len() <= 8, "home shortcuts");
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// Night task 7: search engine + homepage switches for both profile kinds.
+    #[test]
+    fn import_engine_and_homepage() {
+        let root = std::env::temp_dir().join(format!("yz-import-opts-{}", rand_tag()));
+        let brave = root.join("local/BraveSoftware/Brave-Browser/User Data/Default");
+        let ff = root.join("roaming/Mozilla/Firefox/Profiles/abc.default");
+        fs::create_dir_all(&brave).unwrap();
+        fs::create_dir_all(&ff).unwrap();
+
+        // Chromium: Preferences homepage, Secure Preferences default search engine.
+        fs::write(brave.join("Bookmarks"), "{}").unwrap(); // find() looks for these
+        fs::write(brave.join("History"), "").unwrap();
+        fs::write(brave.join("Preferences"),
+            r#"{"homepage":"https://example.org/start","homepage_is_newtabpage":false}"#).unwrap();
+        fs::write(brave.join("Secure Preferences"), r#"{"default_search_provider_data":
+            {"template_url_data":{"url":"https://duckduckgo.com/?q={searchTerms}"}}}"#).unwrap();
+        // A "Web Data" table with a DIFFERENT engine first: proves the keywords table
+        // is no longer the source (the old code would have read "bing" from here).
+        let conn = Connection::open(brave.join("Web Data")).unwrap();
+        conn.execute_batch("create table keywords(keyword text,url text,enabled int)").unwrap();
+        conn.execute("insert into keywords values(?,?,?)", rusqlite::params![
+            "b", "https://www.bing.com/search?q={searchTerms}", 1i64]).unwrap();
+
+        // Firefox: prefs.js with homepage + order.1 engine; places.sqlite for find().
+        Connection::open(ff.join("places.sqlite")).unwrap();
+        fs::write(ff.join("prefs.js"),
+            "user_pref(\"browser.startup.homepage\", \"https://firefox.example/home\");\n\
+             user_pref(\"browser.search.order.1\", \"ddg\");\n").unwrap();
+
+        let found = find(&root.join("local"), &root.join("roaming"));
+        assert_eq!(found.len(), 2);
+        for src in &found {
+            let r = read_opts(src, false, false, true, true);
+            assert!(r.errors.is_empty(), "no errors {}: {:?}", src.name, r.errors);
+            let hp = r.homepage.as_deref().unwrap_or_else(|| panic!("homepage {}", src.name));
+            assert!(hp.starts_with("https://"), "homepage scheme {}", src.name);
+            let eng = r.engine.as_deref().unwrap_or_else(|| panic!("engine {}", src.name));
+            assert!(!eng.is_empty(), "engine {}", src.name);
+        }
+        let chrom = found.iter().find(|s| !s.firefox).unwrap();
+        let r = read_opts(chrom, false, false, true, true);
+        assert_eq!(r.engine.as_deref(), Some("ddg"), "chromium engine (default, not keywords)");
+        assert_eq!(r.homepage.as_deref(), Some("https://example.org/start"), "chromium homepage");
+
+        let firefox = found.iter().find(|s| s.firefox).unwrap();
+        let r = read_opts(firefox, false, false, true, true);
+        assert_eq!(r.engine.as_deref(), Some("ddg"), "firefox engine");
+        assert_eq!(r.homepage.as_deref(), Some("https://firefox.example/home"), "firefox homepage");
+
+        // Flags off -> nothing extra read.
+        let r = read(chrom, false, false);
+        assert!(r.engine.is_none() && r.homepage.is_none(), "plain read stays empty");
 
         fs::remove_dir_all(&root).ok();
     }
