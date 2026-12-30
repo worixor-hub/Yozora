@@ -114,3 +114,18 @@ grows with BLOCK lines. Release builds must produce no log file.
 - Push state already propagates `settings.accent` to `--accent` in app.js and bar.js.
 
 **Test steps:** debug build → Settings → Appearance: 8 swatches under the wallpaper grid; click Sky → Go button/site tiles/search focus turn sky blue everywhere (tab bar too); reload keeps it. Pick a custom color with the picker → Custom swatch lights up, presets unlight. Switch to German → swatch tooltips show the German names.
+
+## Task 9 — Wallpapers ✅ built, not tested in app
+**Feature:** nature + anime wallpapers beyond the original four.
+
+**Changes (UI only):**
+- **rs/app/ui/wall.js**: two new scenes in `SCENES`, drawn entirely in code on the same 1600×900 stage as the existing four:
+  - **meadow** (nature) — dawn sky, sun glow, two mountain ridges, lake with drifting clouds reflected shimmer + sun path, meadow hills with 90 flower dots, animated: 2 drifting clouds, lake shimmer, 3 birds, warm pollen particles.
+  - **festival** (anime) — summer festival night: town silhouette with lit windows, torii gate, two catenary lantern strings with 8 flickering lanterns each, 6 looping firework bursts (42 particles, ease-out expansion + gravity droop + launch flash), 34 rising embers, the girl on the right watching. New particle pools `bursts`/`embers`/`pollen` via the existing `drift()` seeds.
+- **rs/app/ui/app.js**: `WALLS` gains `['meadow','Mountain meadow']` and `['festival','Summer festival']` (tiles/thumbnails/`wall.show` fall-out is automatic).
+- **rs/app/ui/common.js**: DE translations 'Mountain meadow'→'Bergwiese', 'Summer festival'→'Sommernachtsfest'.
+- Syntax-checked wall.js with `node -e "new Function(...)"` → OK.
+
+**Sources / licensing:** all six built-in wallpapers (starfall, sakura, rain, sea, meadow, festival) are drawn procedurally in `rs/app/ui/wall.js` — Yozora's own code, no third-party art and no license files needed. The only file-based wallpaper is "custom", which is the user's own file picked via Settings → Wallpaper (copied to `<profile>/Wallpapers`, task 5). No downloads or free-license assets were added.
+
+**Test steps:** debug build → Settings → Appearance: six wallpaper tiles (thumbnails render the scenes) + custom; pick Mountain meadow and Summer festival → home background shows the scenes, animation toggle animates clouds/shimmer/birds and lanterns/fireworks/embers respectively; reload keeps the choice; German UI shows Bergwiese/Sommernachtsfest.
