@@ -209,7 +209,15 @@ pub fn filter_file(app: &App, name: &str) -> PathBuf {
 /// then CARGO_MANIFEST_DIR of yozora-app (= rs/app, so .. = project root) and its parent.
 pub fn filter_dirs(exe_dir: &PathBuf) -> Vec<PathBuf> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    vec![exe_dir.clone(), manifest.join("..").join(".."), manifest]
+    // Night fix (m01364): the repo ships filters in <project root>/source/filters, not
+    // in a bare filters/ folder. A clean build must find them without a manual copy.
+    let project_root = manifest.join("..").join("..");
+    vec![
+        exe_dir.clone(),
+        project_root.clone(),
+        project_root.join("source"),
+        manifest,
+    ]
 }
 
 /// C# LoadFilters on a worker thread; the result is delivered back through defer()

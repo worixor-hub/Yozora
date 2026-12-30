@@ -1098,13 +1098,19 @@ fn wire_site_events(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()> {
                 if (*ptr).destroyed {
                     return Ok(());
                 }
+                // Night fix (m01364): the child inherits its parent's privacy, so all
+                // three logs below gate on the PARENT tab's is_private.
+                let is_private = tab_by_id(&*ptr, tab_id)
+                    .map(|t| t.is_private)
+                    .unwrap_or(false);
                 let mut ui = BOOL(0);
                 let user_init = args.IsUserInitiated(&mut ui).is_ok() && ui.as_bool();
                 if !user_init || (*ptr).tabs.len() >= MAX_TABS {
                     let uri = _nwr_uri(&args);
-                    ad_log(
+                    ad_log_priv(
                         &(*ptr).store.folder,
                         &format!("POPUP-IGNORED(not user-initiated or full) {uri}"),
+                        is_private,
                     );
                     return Ok(());
                 }
@@ -1115,14 +1121,19 @@ fn wire_site_events(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()> {
                     String::new()
                 };
                 if !nav::allowed(&uri) && uri != "about:blank" {
-                    ad_log(&(*ptr).store.folder, &format!("POPUP-BLOCKED(scheme) {uri}"));
+                    ad_log_priv(
+                        &(*ptr).store.folder,
+                        &format!("POPUP-BLOCKED(scheme) {uri}"),
+                        is_private,
+                    );
                     return Ok(());
                 }
                 let Ok(deferral) = args.GetDeferral() else { return Ok(()) };
-                ad_log(&(*ptr).store.folder, &format!("POPUP-TAB {uri}"));
-                let is_private = tab_by_id(&*ptr, tab_id)
-                    .map(|t| t.is_private)
-                    .unwrap_or(false);
+                ad_log_priv(
+                    &(*ptr).store.folder,
+                    &format!("POPUP-TAB {uri}"),
+                    is_private,
+                );
                 let child_id = add_tab(&mut *ptr, is_private);
                 if let Some(child) = tab_by_id_mut(&mut *ptr, child_id) {
                     child.url = uri;
@@ -1206,9 +1217,11 @@ unsafe fn _nwr_uri(args: &ICoreWebView2NewWindowRequestedEventArgs) -> String {
 
 /// TODO task 1: adblock decision log for debug builds only -> <profile>/adblock-debug.log.
 /// Release builds return immediately (call sites are block/document paths, so the
-/// format! cost never lands in release).
-fn ad_log(folder: &std::path::Path, line: &str) {
-    if !cfg!(debug_assertions) {
+/// format! cost never lands in release). Night fix (m01364): private tabs must never
+/// leak addresses into the log — every call site passes the tab's own `is_private`
+/// flag (for NewWindowRequested: the parent tab's, since the child inherits its privacy).
+fn ad_log_priv(folder: &std::path::Path, line: &str, is_private: bool) {
+    if !cfg!(debug_assertions) || is_private {
         return;
     }
     use std::io::Write;
@@ -1234,8 +1247,16 @@ unsafe fn guard(ptr: *mut App, tab_id: i64, args: &ICoreWebView2NavigationStarti
     if uri == "about:blank" {
         return;
     }
+    // Night fix (m01364): private-tab gate for every ad_log in this function.
+    let is_private = tab_by_id(&*ptr, tab_id)
+        .map(|t| t.is_private)
+        .unwrap_or(false);
     if !nav::allowed(&uri) {
-        ad_log(&(*ptr).store.folder, &format!("NAV-BLOCKED(scheme) {uri}"));
+        ad_log_priv(
+            &(*ptr).store.folder,
+            &format!("NAV-BLOCKED(scheme) {uri}"),
+            is_private,
+        );
         let _ = args.SetCancel(true);
         return;
     }
@@ -1276,10 +1297,14 @@ unsafe fn guard(ptr: *mut App, tab_id: i64, args: &ICoreWebView2NavigationStarti
         let prev_host = tab_by_id(app, tab_id)
             .map(|t| t.page_host.clone())
             .unwrap_or_default();
-        if shielded(app, &prev_host) && blocker.should_block(&uri, &prev_host, Kind::FRAME) {
-            ad_log(
+        // Night fix (m01364): should_block_navigation is deliberately narrow — whole-host
+        // rules only, another site only, never without a previous page. Path/pattern
+        // rules and typed addresses can no longer cancel a normal page load.
+        if shielded(app, &prev_host) && blocker.should_block_navigation(&uri, &prev_host) {
+            ad_log_priv(
                 &app.store.folder,
                 &format!("NAV-BLOCKED(ad redirect) {uri} (from {prev_host})"),
+                is_private,
             );
             let _ = args.SetCancel(true);
             return;
@@ -1335,9 +1360,10 @@ unsafe fn wire_shield(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()>
             }
             let app = &mut *ptr;
             let Some(blocker) = app.blocker.as_ref().map(Arc::clone) else { return Ok(()) };
-            let (navigating, page_host) = {
+            // Night fix (m01364): private tabs must never leak addresses into the log.
+            let (navigating, page_host, is_private) = {
                 let Some(t) = tab_by_id(app, tab_id) else { return Ok(()) };
-                (t.navigating.clone(), t.page_host.clone())
+                (t.navigating.clone(), t.page_host.clone(), t.is_private)
             };
             if !shielded(app, &page_host) {
                 return Ok(());
@@ -1352,12 +1378,20 @@ unsafe fn wire_shield(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()>
             let uri = CoTaskMemPWSTR::from(up).to_string();
             // Never block the top-level document the user asked for.
             if ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && uri == navigating {
-                ad_log(&app.store.folder, &format!("ALLOW-DOC(top-level) {uri} page={page_host}"));
+                ad_log_priv(
+                    &app.store.folder,
+                    &format!("ALLOW-DOC(top-level) {uri} page={page_host}"),
+                    is_private,
+                );
                 return Ok(());
             }
             if !blocker.should_block(&uri, &page_host, kind_for(ctx)) {
                 if ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
-                    ad_log(&app.store.folder, &format!("ALLOW-DOC {uri} page={page_host}"));
+                    ad_log_priv(
+                        &app.store.folder,
+                        &format!("ALLOW-DOC {uri} page={page_host}"),
+                        is_private,
+                    );
                 }
                 return Ok(());
             }
@@ -1368,9 +1402,10 @@ unsafe fn wire_shield(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()>
                     w!("Blocked"),
                     w!(""),
                 ) {
-                    ad_log(
+                    ad_log_priv(
                         &app.store.folder,
                         &format!("BLOCK <{uri}> page={page_host} ctx={ctx:?}"),
+                        is_private,
                     );
                     let _ = args.SetResponse(&resp);
                     if let Some(t) = tab_by_id_mut(app, tab_id) {

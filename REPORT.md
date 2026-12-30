@@ -43,4 +43,15 @@ grows with BLOCK lines. Release builds must produce no log file.
 
 **Test steps:** open app → menu/panel "Import from another browser" → sources listed; check Bookmarks and/or History, press Import → result line appears with counts. Second import of same source adds 0.
 
-## Task 4 — Main menu + tab menu like MainForm.cs (in progress)
+## Task 4 — Main menu + tab menu like MainForm.cs ✅ built, not tested in app
+**Problem:** `on_main_menu`/`on_tab_menu` were "pending platform.rs" toasts. C# Commands.cs TabMenu/MainMenu build WinForms ContextMenus at Cursor.Position.
+
+**Changes — rs/app/src/main.rs:**
+- New `track_menu(ptr, items: &[(u32,String)], run)`: CreatePopupMenu → AppendMenuW per item (id 0 = MF_SEPARATOR; text via existing wstr/set_wstr/free_wstr helpers) → GetCursorPos → SetForegroundWindow(owner=GA_ROOT of app.hwnd so the menu isn't clipped by child panes) → TrackPopupMenu(TPM_RETURNCMD|TPM_RIGHTBUTTON) — with RETURNCMD the returned BOOL.0 IS the command id → dispatch → DestroyMenu.
+- `on_tab_menu(ptr, tab_id)` (C# TabMenu :276): Pin/Unpin (flip + tabs::changed), Duplicate (!home && !url.empty → open_url(url,true,is_private)), Mute/Unmute (only when core exists; set_muted(!muted())), Close, "Close other tabs" (only shown when a non-pinned other tab exists; ids snapshotted first like C# ToList()).
+- `on_main_menu(ptr)` (C# MainMenu :289 + Features.cs): New tab Ctrl+T / New private tab Ctrl+Shift+N / Reopen closed tab Ctrl+Shift+T → tabs::reopen_closed, Bookmarks/History panels, Import panel (clears import_result like C#), Reading list, Save page for later Ctrl+Shift+B, Tab groups, Notes, Mini player (commands::mini(active,false)), Settings. All items loc(en/de) with accelerator text after \t.
+- Build warnings fixed: unnecessary unsafe blocks in the new closures + load_filters_async missing-list block; SetForegroundWindow BOOL now `let _ =`.
+
+**Test steps:** right-click a tab → menu appears at cursor with Pin/Duplicate/Mute/Close(+others); click each item, verify behavior. Right-click empty bar area / use menu button → main menu; try New private tab, Reopen closed tab, Settings, Import (result line), Mini player.
+
+## Task 5 — Remaining "pending" stubs (in progress)

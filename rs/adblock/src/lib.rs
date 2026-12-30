@@ -156,6 +156,20 @@ impl Index {
         }
         false
     }
+
+    /// Whole-host rules only (`||ads.example^`), used for page navigations.
+    fn host_hit(&self, url: &str, host: &str, page_host: &str, third: bool, kind: Kind) -> bool {
+        let mut h = host;
+        loop {
+            if let Some(list) = self.hosts.get(h) {
+                if list.iter().any(|r| r.matches(url, page_host, third, kind)) { return true; }
+            }
+            match parent(h) {
+                Some(p) => h = p,
+                None => return false,
+            }
+        }
+    }
 }
 
 // ---------- blocker ----------
@@ -332,21 +346,43 @@ impl Blocker {
     }
 
     pub fn should_block(&self, url: &str, page_host: &str, kind: Kind) -> bool {
-        let Ok(u) = url::Url::parse(url) else { return false };
+        let lower = url.to_lowercase();
+        self.should_block_lower(&lower, page_host, kind)
+    }
+
+    /// Same as `should_block` but takes the already-lowercased URL (the guard in
+    /// tabs.rs logs and compares lowercase URLs anyway).
+    pub fn should_block_lower(&self, lower_url: &str, page_host: &str, kind: Kind) -> bool {
+        let Ok(u) = url::Url::parse(lower_url) else { return false };
         if u.scheme() != "http" && u.scheme() != "https" && u.scheme() != "ws" && u.scheme() != "wss" {
             return false;
         }
-        let lower = u.as_str().to_lowercase();
         let host = u.host_str().unwrap_or("").to_lowercase();
         let page_host = page_host.to_lowercase();
         if host_in(&page_host, self.page_allow.iter()) { return false; }
         let third = !page_host.is_empty() && site(&host) != site(&page_host);
         let mut tokens = Vec::new();
-        for m in TOKEN_RE.find_iter(&lower) {
+        for m in TOKEN_RE.find_iter(lower_url) {
             tokens.push(m.as_str().to_string());
         }
-        self.block.any(&lower, &host, &tokens, &page_host, third, kind)
-            && !self.allow.any(&lower, &host, &tokens, &page_host, third, kind)
+        self.block.any(lower_url, &host, &tokens, &page_host, third, kind)
+            && !self.allow.any(lower_url, &host, &tokens, &page_host, third, kind)
+    }
+
+    /// Should a page navigation from `from_host` to `url` be cancelled (ad redirect)?
+    /// Deliberately narrow: only whole-host rules, only to another site, never when
+    /// there is no previous page. Path and pattern rules never cancel a page.
+    pub fn should_block_navigation(&self, url: &str, from_host: &str) -> bool {
+        if from_host.is_empty() { return false; }
+        let lower = url.to_lowercase();
+        let Ok(u) = url::Url::parse(&lower) else { return false };
+        if u.scheme() != "http" && u.scheme() != "https" { return false; }
+        let host = u.host_str().unwrap_or("");
+        let from = from_host.to_lowercase();
+        if site(host) == site(&from) || host_in(&from, self.page_allow.iter()) { return false; }
+        if !self.block.host_hit(&lower, host, &from, true, Kind::FRAME) { return false; }
+        let tokens: Vec<String> = TOKEN_RE.find_iter(&lower).map(|m| m.as_str().to_string()).collect();
+        !self.allow.any(&lower, host, &tokens, &from, true, Kind::FRAME)
     }
 
     /// CSS that hides ad boxes on a page. One rule per selector, so a bad one only breaks itself.
@@ -517,5 +553,49 @@ mod tests {
             let host = url::Url::parse(ok).unwrap().host_str().unwrap().to_string();
             assert!(!b.should_block(ok, &host, Kind::SCRIPT), "not blocked: {}", ok);
         }
+    }
+
+    // ---- page navigation check ----
+
+    #[test]
+    fn navigation_blocks_ad_hosts_only_across_sites() {
+        let b = blocker();
+        assert!(b.should_block_navigation("https://ads.example/landing", "news.example"), "ad redirect");
+        assert!(b.should_block_navigation("https://sub.ads.example/", "news.example"), "subdomain");
+        assert!(!b.should_block_navigation("https://ads.example/", ""), "no previous page");
+        assert!(!b.should_block_navigation("https://ads.example/b", "ads.example"), "same site");
+        assert!(!b.should_block_navigation("https://ads.example/allowed/x", "news.example"), "exception");
+        assert!(!b.should_block_navigation("https://ads.example/", "friendly.example"), "page allowlist");
+        assert!(!b.should_block_navigation("https://cdn.example/", "news.example"), "script-only rule");
+    }
+
+    #[test]
+    fn navigation_ignores_pattern_rules() {
+        let mut b = Blocker::new();
+        b.add("_ad^");
+        b.add("/banner/*/ad.");
+        assert!(!b.should_block_navigation("https://github.com/trending", "news.example"));
+        assert!(!b.should_block_navigation("https://x.example/banner/1/ad.html", "news.example"));
+    }
+
+    #[test]
+    fn navigation_real_lists() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../source/filters");
+        let files = ["easylist.txt", "easyprivacy.txt", "easylist-germany.txt"]
+            .iter()
+            .map(|f| format!("{}/{}", dir, f));
+        let b = Blocker::load(files).unwrap();
+        for url in [
+            "https://www.google.com/",
+            "https://github.com/trending",
+            "https://news.ycombinator.com/",
+            "https://en.wikipedia.org/wiki/Main_Page",
+            "https://www.reddit.com/r/rust/new/",
+            "https://www.youtube.com/watch?v=abc",
+            "https://accounts.google.com/signin",
+        ] {
+            assert!(!b.should_block_navigation(url, "example.org"), "normal link blocked: {}", url);
+        }
+        assert!(b.should_block_navigation("https://ad.doubleclick.net/x", "example.org"), "ad host");
     }
 }
