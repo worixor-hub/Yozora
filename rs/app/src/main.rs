@@ -112,6 +112,8 @@ pub struct App {
     pub store: Store,
     pub profile_dir: PathBuf,
     pub exe_dir: PathBuf,
+    /// Night task 2: filter-list search roots, in order (see filter_roots).
+    pub filter_dirs: Vec<PathBuf>,
     pub ui_folder: String,
     pub media_folder: String,
     pub env: Option<ICoreWebView2Environment>,
@@ -189,13 +191,39 @@ pub fn filter_file(app: &App, name: &str) -> PathBuf {
     if updated.exists() {
         return updated;
     }
+    // Night task 2: a clean build may run from rs/target/debug without a filters/ folder
+    // next to the exe. Search the same roots as ui_folder (manifest dir) and the project
+    // layout above target/, then fall back to the C# location.
+    for root in &app.filter_dirs {
+        let p = root.join("filters").join(name);
+        if p.exists() {
+            return p;
+        }
+    }
     app.exe_dir.join("filters").join(name)
+}
+
+/// Night task 2: candidate folders that may contain filters/. First the exe dir (C#),
+/// then CARGO_MANIFEST_DIR of yozora-app (= rs/app, so .. = project root) and its parent.
+pub fn filter_dirs(exe_dir: &PathBuf) -> Vec<PathBuf> {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    vec![exe_dir.clone(), manifest.join("..").join(".."), manifest]
 }
 
 /// C# LoadFilters on a worker thread; the result is delivered back through defer()
 /// because App lives on the UI thread. Blocker::load skips files that don't exist.
 pub fn load_filters_async(ptr: *mut App) {
     let paths: Vec<PathBuf> = unsafe { FILTER_LISTS.iter().map(|n| filter_file(&*ptr, n)).collect() };
+    // Night task 2: warn when a list is missing from every search root (C# LoadFilters
+    // silently skips missing files via Blocker.Load; the user asked for an explicit warning).
+    let missing: Vec<String> = unsafe {
+        FILTER_LISTS
+            .iter()
+            .zip(&paths)
+            .filter(|(_, p)| !p.exists())
+            .map(|(name, _)| name.to_string())
+            .collect()
+    };
     // The pointer crosses the thread boundary but is only ever dereferenced on
     // the UI thread (C# Task.Run(() => Blocker.Load) + PushApp back on the form).
     let raw = ptr as usize; // Send wrapper; cast back inside defer_raw's caller.
@@ -205,6 +233,14 @@ pub fn load_filters_async(ptr: *mut App) {
             let ptr = (raw as *mut App);
             defer_raw(ptr, move || match result {
                 Ok(blocker) => {
+                    if blocker.rules == 0 && !missing.is_empty() {
+                        toast(
+                            &*ptr,
+                            &format!("No filter lists found. Missing: {}. Copy them into a filters/ folder next to the app.", missing.join(", ")),
+                        );
+                    } else if let Some(first) = missing.first() {
+                        toast(&*ptr, &format!("Filter list not found: {first}"));
+                    }
                     (*ptr).blocker = Some(blocker);
                     commands::push_app(&*ptr);
                 }
@@ -419,6 +455,7 @@ fn run() -> R<()> {
             thread_id: Threading::GetCurrentThreadId(),
             store,
             profile_dir,
+            filter_dirs: filter_dirs(&exe_dir),
             exe_dir,
             ui_folder: ui_folder.display().to_string(),
             media_folder: media_folder.display().to_string(),
