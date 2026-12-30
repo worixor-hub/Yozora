@@ -11,7 +11,7 @@ const DE = {
  'Delete all history':'Gesamten Verlauf löschen','Filter…':'Filtern…','Mark read':'Gelesen','Mark unread':'Ungelesen',
  'Write something…':'Schreib etwas…','Saved on this PC only.':'Nur auf diesem PC gespeichert.','Group name':'Gruppenname',
  'Save open tabs':'Offene Tabs speichern','Open':'Öffnen','Name':'Name','Address':'Adresse','Add':'Hinzufügen','Add shortcut':'Verknüpfung hinzufügen',
- 'Wallpaper':'Hintergrundbild','Starfall hill':'Sternschnuppenhügel','Sakura evening':'Kirschblütenabend','Rainy window':'Regenfenster','Summer sea':'Sommermeer',
+ 'Wallpaper':'Hintergrundbild','Starfall hill':'Sternschnuppenhügel','Sakura evening':'Kirschblütenabend','Rainy window':'Regenfenster','Summer sea':'Sommermeer','Mountain meadow':'Bergwiese','Summer festival':'Sommernachtsfest',
  'Your own image or video…':'Eigenes Bild oder Video…','Animation':'Animation','Accent color':'Akzentfarbe','Language':'Sprache',
 'Custom':'Eigene Farbe','Periwinkle':'Lavendel','Sky':'Himmel','Teal':'Türkis','Mint':'Minze','Amber':'Bernstein','Rose':'Rose','Orchid':'Orchidee','Ice':'Eis',
  'Search engine':'Suchmaschine','HTTPS only':'Nur HTTPS','Save history':'Verlauf speichern','Restore tabs on start':'Tabs beim Start wiederherstellen',

@@ -1,5 +1,5 @@
 'use strict';
-const WALLS = [['starfall', 'Starfall hill'], ['sakura', 'Sakura evening'], ['rain', 'Rainy window'], ['sea', 'Summer sea']];
+const WALLS = [['starfall', 'Starfall hill'], ['sakura', 'Sakura evening'], ['rain', 'Rainy window'], ['sea', 'Summer sea'], ['meadow', 'Mountain meadow'], ['festival', 'Summer festival']];
 // Night task 8: accent presets; the last swatch is the custom color picker.
 const ACCENTS = [['#9db4ff', 'Periwinkle'], ['#7dd3fc', 'Sky'], ['#5eead4', 'Teal'], ['#34d399', 'Mint'],
   ['#fbbf24', 'Amber'], ['#fb7185', 'Rose'], ['#c084fc', 'Orchid'], ['#e2e8f0', 'Ice']];
