@@ -1101,6 +1101,11 @@ fn wire_site_events(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()> {
                 let mut ui = BOOL(0);
                 let user_init = args.IsUserInitiated(&mut ui).is_ok() && ui.as_bool();
                 if !user_init || (*ptr).tabs.len() >= MAX_TABS {
+                    let uri = _nwr_uri(&args);
+                    ad_log(
+                        &(*ptr).store.folder,
+                        &format!("POPUP-IGNORED(not user-initiated or full) {uri}"),
+                    );
                     return Ok(());
                 }
                 let mut up = PWSTR(std::ptr::null_mut());
@@ -1110,9 +1115,11 @@ fn wire_site_events(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()> {
                     String::new()
                 };
                 if !nav::allowed(&uri) && uri != "about:blank" {
+                    ad_log(&(*ptr).store.folder, &format!("POPUP-BLOCKED(scheme) {uri}"));
                     return Ok(());
                 }
                 let Ok(deferral) = args.GetDeferral() else { return Ok(()) };
+                ad_log(&(*ptr).store.folder, &format!("POPUP-TAB {uri}"));
                 let is_private = tab_by_id(&*ptr, tab_id)
                     .map(|t| t.is_private)
                     .unwrap_or(false);
@@ -1187,6 +1194,34 @@ fn wire_site_events(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()> {
     Ok(())
 }
 
+/// URI of a NewWindowRequested event, for the debug log (empty string on failure).
+unsafe fn _nwr_uri(args: &ICoreWebView2NewWindowRequestedEventArgs) -> String {
+    let mut up = PWSTR(std::ptr::null_mut());
+    if args.Uri(&mut up).is_ok() {
+        CoTaskMemPWSTR::from(up).to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// TODO task 1: adblock decision log for debug builds only -> <profile>/adblock-debug.log.
+/// Release builds return immediately (call sites are block/document paths, so the
+/// format! cost never lands in release).
+fn ad_log(folder: &std::path::Path, line: &str) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    use std::io::Write;
+    let ts = yozora_core::store::now();
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(folder.join("adblock-debug.log"))
+    {
+        let _ = writeln!(f, "{ts} {line}");
+    }
+}
+
 unsafe fn guard(ptr: *mut App, tab_id: i64, args: &ICoreWebView2NavigationStartingEventArgs) {
     if (*ptr).destroyed {
         return;
@@ -1200,6 +1235,7 @@ unsafe fn guard(ptr: *mut App, tab_id: i64, args: &ICoreWebView2NavigationStarti
         return;
     }
     if !nav::allowed(&uri) {
+        ad_log(&(*ptr).store.folder, &format!("NAV-BLOCKED(scheme) {uri}"));
         let _ = args.SetCancel(true);
         return;
     }
@@ -1230,6 +1266,24 @@ unsafe fn guard(ptr: *mut App, tab_id: i64, args: &ICoreWebView2NavigationStarti
             });
         }
         return;
+    }
+    // TODO task 1: top-level ad redirects die here too. NavigationStarting fires
+    // before WebResourceRequested and updates t.navigating, so the Document request
+    // then matches the "page you asked for" skip in wire_shield and slips through.
+    // Checking at navigation start with the PREVIOUS page's host catches script/meta
+    // redirects (window.location, meta refresh) before the ad document loads.
+    if let Some(blocker) = app.blocker.as_ref().map(Arc::clone) {
+        let prev_host = tab_by_id(app, tab_id)
+            .map(|t| t.page_host.clone())
+            .unwrap_or_default();
+        if shielded(app, &prev_host) && blocker.should_block(&uri, &prev_host, Kind::FRAME) {
+            ad_log(
+                &app.store.folder,
+                &format!("NAV-BLOCKED(ad redirect) {uri} (from {prev_host})"),
+            );
+            let _ = args.SetCancel(true);
+            return;
+        }
     }
     let mut redir = BOOL(0);
     let is_redirect = args.IsRedirected(&mut redir).is_ok() && redir.as_bool();
@@ -1298,9 +1352,13 @@ unsafe fn wire_shield(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()>
             let uri = CoTaskMemPWSTR::from(up).to_string();
             // Never block the top-level document the user asked for.
             if ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && uri == navigating {
+                ad_log(&app.store.folder, &format!("ALLOW-DOC(top-level) {uri} page={page_host}"));
                 return Ok(());
             }
             if !blocker.should_block(&uri, &page_host, kind_for(ctx)) {
+                if ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+                    ad_log(&app.store.folder, &format!("ALLOW-DOC {uri} page={page_host}"));
+                }
                 return Ok(());
             }
             if let Some(env) = &app.env {
@@ -1310,6 +1368,10 @@ unsafe fn wire_shield(ptr: *mut App, tab_id: i64, core: &ICoreWebView2) -> R<()>
                     w!("Blocked"),
                     w!(""),
                 ) {
+                    ad_log(
+                        &app.store.folder,
+                        &format!("BLOCK <{uri}> page={page_host} ctx={ctx:?}"),
+                    );
                     let _ = args.SetResponse(&resp);
                     if let Some(t) = tab_by_id_mut(app, tab_id) {
                         t.blocked += 1;
