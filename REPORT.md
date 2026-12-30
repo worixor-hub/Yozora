@@ -84,3 +84,22 @@ grows with BLOCK lines. Release builds must produce no log file.
 
 **Test steps:** clean build finds source\filters and imports work with a browser running (no lock errors). Open http://127.0.0.2:port/ test page → allowed, not upgraded to https. Import history from Chrome while Chrome is open → succeeds. Visit a site without favicon → tab icon empty; clear it again after an oversized one.
 
+
+## Task 7 — Import switches ✅ committed (19f3f96)
+**Feature:** per-source import options: bookmarks, history, default search engine, homepage. C# has no engine/homepage import (bookmarks+history only), so these two are new behavior beyond C#.
+
+**Changes:**
+- **rs/core/src/store.rs**: `Settings.homepage: String` (default empty = built-in home pane).
+- **rs/importer/src/lib.rs**: `Imported` gains `engine: Option<String>` + `homepage: Option<String>`; new `read_opts(s, bookmarks, history, engine, homepage)` (old `read()` delegates with flags off).
+  - Chromium engine: `default_search_provider_data.template_url_data.url` from "Secure Preferences", falling back to "Preferences" (Secure first, missing file continues to the next). The Web Data `keywords` table is NOT used — its first enabled row isn't the user's default.
+  - Chromium homepage: `homepage` in Preferences, skipped when `homepage_is_newtabpage` is true; http/https/file only.
+  - Firefox engine: `browser.search.order.1` (fallback `browser.search.defaultengine`) from prefs.js (UTF-8 or UTF-16 BOM); Firefox homepage: `browser.startup.homepage` from prefs.js.
+  - Engine mapping → keys `ddg`/`google`/`bing`/`startpage`: URL matching on duckduckgo/bing/startpage/google. (Chromium keyword URLs like `…?q={searchTerms}` are lowercased-matched.)
+- **rs/app/src/main.rs** `on_run_import`: parses `searchengine`/`homepage` from the `what` flags; after merge applies `settings.engine` / `settings.homepage`; result toast lists both ("Search engine: ddg. Homepage: https://….").
+- **rs/app/src/commands.rs**: `set("homepage", value)` (≤2048 chars); Home button opens `settings.homepage` in the active tab when set (private-aware via `open_url`), otherwise the built-in home pane as before.
+- **rs/app/ui/app.js**: import panel gains "Search engine" + "Homepage" checkboxes; settings panel gains a Homepage text field; panel note updated ("Bookmarks, history, the search engine and the homepage are copied…").
+- **Tests** (`import_engine_and_homepage`): fake Brave profile with Secure Preferences (DuckDuckGo default), a Web Data keywords table whose first row is **bing** (proves keywords are ignored), Firefox fixture with prefs.js (ddg + homepage). Asserts per-source values, exact chromium homepage, plain `read()` stays empty. Fixed along the way: `engine_from_name` now maps plain "ddg" (Firefox stores the short name); fixture got the Bookmarks/History/places.sqlite files `find()` requires.
+
+**Firefox detection caveat:** `find()` scans `%APPDATA%\Mozilla\Firefox\Profiles\<profile>\places.sqlite` and reads `prefs.js` — unchanged layout/names as of current Firefox, and prefs.js user_pref lines are a stable format. Verified only against the synthetic fixture; could not be verified against a real installed Firefox profile without browsing/installing one.
+
+**Test steps:** debug build → panel → Import: list a Brave/Chrome/Edge profile; tick all four boxes and import; toast ends with "Search engine: … Homepage: …"; `settings.json` under the profile shows `engine`/`homepage`. Untick the engine box → engine unchanged. Home button opens the imported homepage; clear the Homepage field in Settings → Home shows the built-in pane again.
