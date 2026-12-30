@@ -187,6 +187,30 @@ pub fn defer(ptr: *mut App, f: impl FnOnce() + 'static) {
 /// C# Protection.cs Lists — the three EasyList files, in load order.
 pub const FILTER_LISTS: [&str; 3] = ["easylist.txt", "easyprivacy.txt", "easylist-germany.txt"];
 
+/// C# Protection.cs ListUrls — download URLs for FILTER_LISTS, same order (night task 5).
+pub const LIST_URLS: [&str; 3] = [
+    "https://easylist.to/easylist/easylist.txt",
+    "https://easylist.to/easylist/easyprivacy.txt",
+    "https://easylist.to/easylistgermany/easylistgermany.txt",
+];
+
+/// C# Commands.cs RunKey — HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
+/// Kept as UTF-16 literals because windows-rs 0.62's w! macro only accepts literals.
+pub const RUN_KEY: &[u16] = &[
+    0x0053, 0x006F, 0x0066, 0x0074, 0x0077, 0x0061, 0x0072, 0x0065, // "Software"
+    0x005C,                                                          // '\'
+    0x004D, 0x0069, 0x0063, 0x0072, 0x006F, 0x0073, 0x006F, 0x0066,
+    0x0074, // "Microsoft"
+    0x005C,
+    0x0057, 0x0069, 0x006E, 0x0064, 0x006F, 0x0077, 0x0073, // "Windows"
+    0x005C,
+    0x0043, 0x0075, 0x0072, 0x0072, 0x0065, 0x006E, 0x0074, // "Current"
+    0x0056, 0x0065, 0x0072, 0x0073, 0x0069, 0x006F, 0x006E, // "Version"
+    0x005C,
+    0x0052, 0x0075, 0x006E, // "Run"
+    0x0000,
+];
+
 /// C# FilterFile: <profile>/Filters/<name> if it exists, else exe_dir/filters/<name>.
 pub fn filter_file(app: &App, name: &str) -> PathBuf {
     let updated = app.store.folder.join("Filters").join(name);
@@ -967,8 +991,27 @@ pub fn import_source_names() -> Vec<String> {
     browser_sources().iter().map(|s| s.name.clone()).collect()
 }
 
+/// C# Commands.cs StartupEnabled(): HKCU Run key has a "Yozora" value.
 pub fn platform_startup_enabled() -> bool {
-    false
+    use windows::Win32::System::Registry::*;
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            windows::core::PCWSTR(RUN_KEY.as_ptr()),
+            None,
+            KEY_READ,
+            &mut key,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        // Any value type counts (C# GetValue("Yozora") != null).
+        let exists = RegQueryValueExW(key, w!("Yozora"), None, None, None, None).is_ok();
+        let _ = RegCloseKey(key);
+        exists
+    }
 }
 
 pub fn platform_confirm_yes_no(hwnd: HWND, text: &str) -> bool {
@@ -1227,10 +1270,98 @@ pub fn on_main_menu(ptr: *mut App) {
     });
 }
 
+/// C# Commands.cs PickWallpaper: file dialog -> copy into <profile>/Wallpapers as
+/// custom-<now><ext>, delete older custom-* files, set wallpaper="custom", save+push.
 pub fn on_pick_wallpaper(ptr: *mut App) {
-    let app = unsafe { &*ptr };
-    toast(app, "wallpaper picker pending platform.rs");
+    use windows::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OPENFILENAMEW,
+    };
+    unsafe {
+        let hwnd = (*ptr).hwnd;
+        // C# Filter "Image or video|*.png;..." — WinForms turns '|' into NUL pairs.
+        let filter: Vec<u16> = "Image or video\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm\0\0"
+            .encode_utf16()
+            .collect();
+        // Long-path safe (C# OpenFileDialog accepts > MAX_PATH).
+        let mut file_buf = [0u16; 32768];
+        let mut ofn = OPENFILENAMEW {
+            lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: hwnd,
+            hInstance: HINSTANCE::default(),
+            lpstrFilter: windows::core::PCWSTR(filter.as_ptr()),
+            lpstrCustomFilter: windows::core::PWSTR::null(),
+            nMaxCustFilter: 0,
+            nFilterIndex: 1,
+            lpstrFile: windows::core::PWSTR(file_buf.as_mut_ptr()),
+            nMaxFile: file_buf.len() as u32,
+            lpstrFileTitle: windows::core::PWSTR::null(),
+            nMaxFileTitle: 0,
+            lpstrInitialDir: windows::core::PCWSTR::null(),
+            lpstrTitle: windows::core::PCWSTR::null(),
+            Flags: OFN_EXPLORER | OFN_HIDEREADONLY | OFN_FILEMUSTEXIST,
+            nFileOffset: 0,
+            nFileExtension: 0,
+            lpstrDefExt: windows::core::PCWSTR::null(),
+            lCustData: LPARAM::default(),
+            lpfnHook: None,
+            lpTemplateName: windows::core::PCWSTR::null(),
+            pvReserved: std::ptr::null_mut(),
+            dwReserved: 0,
+            FlagsEx: Default::default(),
+        };
+        if !GetOpenFileNameW(&mut ofn).as_bool() {
+            return; // cancelled
+        }
+        let picked = {
+            let end = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+            String::from_utf16_lossy(&file_buf[..end])
+        };
+        if picked.is_empty() {
+            return;
+        }
+        // C#: extension whitelist, then silently ignore anything else.
+        let ext = PathBuf::from(&picked)
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
+            .unwrap_or_default();
+        if ![".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm"].contains(&ext.as_str()) {
+            return;
+        }
+        // C#: 300 MB cap with a toast.
+        let size = std::fs::metadata(&picked).map(|m| m.len()).unwrap_or(0);
+        if size > 300 * 1024 * 1024 {
+            toast(
+                &*ptr,
+                loc(&*ptr, "Files up to 300 MB only.", "Nur Dateien bis 300 MB."),
+            );
+            return;
+        }
+        // C#: unique name so a previously shown video is never locked or cached.
+        let name = format!("custom-{}{}", yozora_core::store::now(), ext);
+        let media = PathBuf::from((*ptr).media_folder.as_str());
+        if let Err(e) = std::fs::copy(&picked, media.join(&name)) {
+            toast(&*ptr, &e.to_string());
+            return;
+        }
+        // C#: delete every other custom-* file (ignore locked ones).
+        if let Ok(entries) = std::fs::read_dir(&media) {
+            for old in entries.flatten() {
+                let keep = old.file_name() == name.as_str();
+                let is_custom = old
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("custom-");
+                if is_custom && !keep {
+                    let _ = std::fs::remove_file(old.path());
+                }
+            }
+        }
+        (*ptr).store.data.settings.custom_file = name;
+        (*ptr).store.data.settings.wallpaper = "custom".into();
+        tabs::save_and_push(ptr);
+    }
 }
+
 
 /// C# Protection.cs RunImport(name, what): find the source by name (the page only
 /// sends a list name, never a path), read bookmarks/history on a worker thread,
@@ -1294,12 +1425,124 @@ pub fn on_run_import(ptr: *mut App, name: String, what: String) {
     }
 }
 
+/// C# Protection.cs UpdateFilters — only runs when the settings button is pressed.
+/// Downloads each list to <profile>/Filters/<name>.new with a 60 s cap, validates it
+/// (first line starts with "[Adblock", size >= 20000), moves it into place, reloads.
 pub fn on_update_filters(ptr: *mut App) {
-    let app = unsafe { &*ptr };
-    toast(app, "filter updater pending filters.rs");
+    unsafe {
+        if (*ptr).updating {
+            return;
+        }
+        (*ptr).updating = true;
+        commands::push_app(&*ptr);
+        let dir = (*ptr).store.folder.join("Filters");
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            (*ptr).updating = false;
+            toast(&*ptr, &e.to_string());
+            return;
+        }
+        // The pointer crosses the thread boundary but is only dereferenced on the UI
+        // thread inside defer_raw (same contract as load_filters_async / RunImport).
+        let raw = ptr as usize;
+        std::thread::spawn(move || {
+            let outcome: Result<(), String> = (|| {
+                use std::io::Read;
+                // C#: Task.Delay(60000) cap -> ureq total request timeout.
+                let agent = ureq::AgentBuilder::new()
+                    .timeout(std::time::Duration::from_secs(60))
+                    .build();
+                for (name, url) in FILTER_LISTS.iter().zip(LIST_URLS.iter()) {
+                    // ureq 2.x: Response IS the reader (no body_mut in this version).
+                    let resp = agent.get(url).call().map_err(|e| e.to_string())?;
+                    let mut bytes = Vec::new();
+                    // ureq 2.x: into_reader() is the boxed body reader.
+                    let mut reader = resp.into_reader();
+                    reader
+                        .read_to_end(&mut bytes)
+                        .map_err(|e| e.to_string())?;
+                    // C# validation: first line starts with "[Adblock" and >= 20000 bytes.
+                    if bytes.len() < 20_000 {
+                        return Err("That was not a filter list.".into());
+                    }
+                    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
+                    let first = head.lines().next().unwrap_or("");
+                    if !first.starts_with("[Adblock") {
+                        return Err("That was not a filter list.".into());
+                    }
+                    let tmp = dir.join(format!("{name}.new"));
+                    std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+                    let final_path = dir.join(name);
+                    if final_path.exists() {
+                        let _ = std::fs::remove_file(&final_path);
+                    }
+                    std::fs::rename(&tmp, &final_path).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            })();
+            defer_raw(raw as *mut App, move || {
+                let ptr = raw as *mut App;
+                if (*ptr).destroyed {
+                    return;
+                }
+                (*ptr).updating = false;
+                match outcome {
+                    Ok(()) => {
+                        toast(
+                            &*ptr,
+                            loc(&*ptr, "Filter lists updated.", "Filterlisten aktualisiert."),
+                        );
+                        load_filters_async(ptr);
+                    }
+                    Err(e) => {
+                        // C#: Toast("Update failed: " + e.Message).
+                        let msg = format!(
+                            "{}{e}",
+                            loc(&*ptr, "Update failed: ", "Aktualisierung fehlgeschlagen: ")
+                        );
+                        toast(&*ptr, &msg);
+                    }
+                }
+                commands::push_app(&*ptr);
+            });
+        });
+    }
 }
 
-pub fn on_set_startup(ptr: *mut App, _on: bool) {
-    let app = unsafe { &*ptr };
-    toast(app, "startup registry pending platform.rs");
+/// C# Commands.cs SetStartup(bool): write/delete the "Yozora" value in HKCU Run.
+#[allow(unused_variables)] // ptr reserved for a future toast; parity call site passes it.
+pub fn on_set_startup(ptr: *mut App, on: bool) {
+    use windows::Win32::System::Registry::*;
+    unsafe {
+        let exe = std::env::current_exe().unwrap_or_default();
+        // C#: k.SetValue("Yozora", "\"" + Application.ExecutablePath + "\"")
+        // C#: k.SetValue("Yozora", "\"" + Application.ExecutablePath + "\"")
+        let units: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().collect();
+        let mut key = HKEY::default();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            windows::core::PCWSTR(RUN_KEY.as_ptr()),
+            None,
+            windows::core::PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut key,
+            None,
+        )
+        .is_err()
+        {
+            return;
+        }
+        if on {
+            // NUL-terminated UTF-16 like C# Registry.SetValue("...") for a string.
+            let mut with_nul = units.clone();
+            with_nul.push(0);
+            let data: Vec<u8> = with_nul.iter().flat_map(|u| u.to_le_bytes()).collect();
+            let _ = RegSetValueExW(key, w!("Yozora"), None, REG_SZ, Some(&data));
+        } else {
+            // C#: DeleteValue("Yozora", throwOnMissing: false).
+            let _ = RegDeleteValueW(key, w!("Yozora"));
+        }
+        let _ = RegCloseKey(key);
+    }
 }

@@ -54,4 +54,23 @@ grows with BLOCK lines. Release builds must produce no log file.
 
 **Test steps:** right-click a tab → menu appears at cursor with Pin/Duplicate/Mute/Close(+others); click each item, verify behavior. Right-click empty bar area / use menu button → main menu; try New private tab, Reopen closed tab, Settings, Import (result line), Mini player.
 
-## Task 5 — Remaining "pending" stubs (in progress)
+## Night checks 1–3 ✅ committed (6d570b7)
+- **guard()** now uses `blocker.should_block_navigation(&uri, &prev_host)` for page navigations (whole-host rules only, another site only, never without a previous page) instead of the broad `should_block(..., Kind::FRAME)`.
+- **filter_dirs()** adds `<project root>/source` so a clean build finds `source\filters` without a manual copy.
+- **Private tabs**: every ad-log call site passes its tab's `is_private`; new `ad_log_priv(folder, line, is_private)` skips the log entirely for private tabs (NewWindowRequested uses the parent tab's privacy since the child inherits it). Dead `ad_log` wrapper removed. Build clean, 16 tests pass.
+
+**Test steps:** debug build → open a normal site with an ad redirect and confirm `<profile>/adblock-debug.log` gets NAV-BLOCKED/ALLOW-DOC lines; repeat in a private tab and confirm nothing is appended for it. Settings → "Update filter lists" should not warn about missing lists on a fresh clone.
+
+## Task 5 — Remaining "pending" stubs ✅ built, not tested in app
+**Problem:** three toast-only stubs in main.rs: `on_pick_wallpaper`, `on_update_filters`, `on_set_startup` (+ `platform_startup_enabled()` returned false).
+
+**Changes — rs/app/src/main.rs (ports of Commands.cs PickWallpaper/SetStartup/Protection.cs UpdateFilters):**
+- New constants from C# verbatim: `LIST_URLS` = the three easylist.to URLs (same order as FILTER_LISTS), `RUN_KEY` = HKCU Run key path as UTF-16 literals.
+- `platform_startup_enabled()`: RegOpenKeyExW(HKCU, RUN_KEY) + RegQueryValueExW("Yozora") — any value type counts, like C# GetValue != null. push_app now sends the real state.
+- `on_pick_wallpaper(ptr)`: GetOpenFileNameW (Controls::Dialogs, long-path buffer 32768 u16, filter "Image or video|*.png;…", OFN_EXPLORER|HIDEREADONLY|FILEMUSTEXIST) → extension whitelist (.png/.jpg/.jpeg/.webp/.gif/.mp4/.webm, else silent return like C#) → 300 MB cap with toast "Files up to 300 MB only." → copy into <profile>/Wallpapers as `custom-<now><ext>` (unique name so a shown video is never locked) → delete every other custom-* file (ignore errors, like C#'s try/catch IOException) → settings.customFile = name, wallpaper = "custom", save_and_push.
+- `on_update_filters(ptr)`: guard on app.updating; worker thread downloads each LIST_URLS entry with ureq Agent 60 s timeout into memory, validates (>= 20000 bytes AND first line starts with `[Adblock`, else Err), writes `<profile>/Filters/<name>.new`, deletes old final + renames. defer_raw back to UI: `updating = false` on BOTH success and failure; success → toast "Filter lists updated." + load_filters_async (which prefers <profile>/Filters over the bundled filters/); failure → toast "Update failed: …". push_app after either so the button re-enables.
+- `on_set_startup(ptr, on)`: RegCreateKeyExW(HKCU Run, KEY_SET_VALUE) → on: RegSetValueExW("Yozora", REG_SZ, quoted exe path NUL-terminated UTF-16); off: RegDeleteValueW (C# DeleteValue(..., false), missing is fine). Not run by the dev yet — code only.
+
+**Test steps:** Settings panel → "Update filter lists": button shows "Updating…" and re-enables after; <profile>/Filters/ contains the three .txt files; reload loads them. Toggle startup on/off in settings, verify HKCU\…\Run Yozora value appears/disappears (regedit) and restarts correctly. Wallpaper picker: Settings → pick a .png/.mp4 → copied to Wallpapers as custom-*, old custom-* removed, wallpaper switches to custom; >300 MB file shows the toast.
+
+## Task 6 — Remaining REVIEW.md items (next)

@@ -6,8 +6,8 @@ Follow NIGHT.md
 - [x] **2. Filter list discovery** — built+committed on `night`. Built, not tested in app.
 - [x] **3. Browser import wiring** — built+committed on `night`. Built, not tested in app. (in progress) — connect yozora-importer like Import.cs / Protection.cs RunImport (bookmarks, history), incl. Sources() and result messages.
 - [x] **4. Menus** — built+committed on `night` (a60d7d8). Built, not tested in app. — main menu + tab context menus like MainForm.cs TabMenu/MainMenu (+ FeatureMenu items).
-- [ ] **5. Remaining "pending" stubs** — wallpaper picker, filter update (UpdateFilters download+validate), startup registry setting, others in main.rs hooks.
-- [ ] **6. Remaining REVIEW.md items** — importer LIMIT 60, favicon clear-on-oversized, loopback exemption parity, WebView2 runtime pre-check, FileShare copy flags, missing test assertions (.broken-* kept, import re-merge dedup).
+- [x] **5. Remaining "pending" stubs** — built on `night`. Built, not tested in app. — wallpaper picker (GetOpenFileNameW + copy to Wallpapers/custom-*), filter update (ureq 60 s download + `[Adblock`/20 KB validate → <profile>/Filters + reload), startup registry (HKCU Run "Yozora" read+write, push_app sends real state).
+- [ ] **6. Remaining REVIEW.md items** ← next — importer LIMIT 60, favicon clear-on-oversized, loopback exemption parity, WebView2 runtime pre-check, FileShare copy flags, missing test assertions (.broken-* kept, import re-merge dedup).
 - [ ] **7. Import switches** — per-source options: bookmarks, history, search engine, homepage.
 - [ ] **8. Accent colors** — 8+ presets and a custom color picker.
 - [ ] **9. Wallpapers** — nature + anime wallpapers; only free-license files or user's own. List sources.
