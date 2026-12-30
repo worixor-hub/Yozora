@@ -42,7 +42,9 @@ use windows::{
         UI::{
             HiDpi,
             Input::KeyboardAndMouse,
-            WindowsAndMessaging::{self, MINMAXINFO, MSG, WINDOWPLACEMENT, WNDCLASSW},
+            WindowsAndMessaging::{
+                self, MF_BYCOMMAND, MF_SEPARATOR, MINMAXINFO, MSG, WINDOWPLACEMENT, WNDCLASSW,
+            },
         },
     },
 };
@@ -216,21 +218,19 @@ pub fn load_filters_async(ptr: *mut App) {
     let paths: Vec<PathBuf> = unsafe { FILTER_LISTS.iter().map(|n| filter_file(&*ptr, n)).collect() };
     // Night task 2: warn when a list is missing from every search root (C# LoadFilters
     // silently skips missing files via Blocker.Load; the user asked for an explicit warning).
-    let missing: Vec<String> = unsafe {
-        FILTER_LISTS
-            .iter()
-            .zip(&paths)
-            .filter(|(_, p)| !p.exists())
-            .map(|(name, _)| name.to_string())
-            .collect()
-    };
+    let missing: Vec<String> = FILTER_LISTS
+        .iter()
+        .zip(&paths)
+        .filter(|(_, p)| !p.exists())
+        .map(|(name, _)| name.to_string())
+        .collect();
     // The pointer crosses the thread boundary but is only ever dereferenced on
     // the UI thread (C# Task.Run(() => Blocker.Load) + PushApp back on the form).
     let raw = ptr as usize; // Send wrapper; cast back inside defer_raw's caller.
     std::thread::spawn(move || {
         let result = yozora_adblock::Blocker::load(paths).map(Arc::new);
         unsafe {
-            let ptr = (raw as *mut App);
+            let ptr = raw as *mut App;
             defer_raw(ptr, move || match result {
                 Ok(blocker) => {
                     if blocker.rules == 0 && !missing.is_empty() {
@@ -978,14 +978,245 @@ pub fn platform_confirm_yes_no(hwnd: HWND, text: &str) -> bool {
     }
 }
 
-pub fn on_tab_menu(ptr: *mut App, _tab_id: i64) {
-    let app = unsafe { &*ptr };
-    toast(app, "tab menu pending platform.rs");
+// ---------- native menus (night task 4, C# Commands.cs TabMenu/MainMenu) ----------
+
+/// Track a context menu at the cursor and dispatch by command id.
+/// Owner window = the top-level frame so the menu is not clipped by child panes.
+pub fn track_menu(ptr: *mut App, items: &[(u32, String)], run: impl FnOnce(*mut App, u32)) {
+    unsafe {
+        let app = &*ptr;
+        let owner = WindowsAndMessaging::GetAncestor(app.hwnd, WindowsAndMessaging::GA_ROOT);
+        let menu = match WindowsAndMessaging::CreatePopupMenu() {
+            Ok(m) => m,
+            Err(_) => return,
+        };
+        for (id, text) in items {
+            if *id == 0 {
+                // separator
+                let _ = WindowsAndMessaging::AppendMenuW(
+                    menu,
+                    MF_SEPARATOR,
+                    0,
+                    windows::core::PCWSTR(std::ptr::null()),
+                );
+            } else {
+                let wide = wstr(text);
+                set_wstr(wide, text);
+                let _ = WindowsAndMessaging::AppendMenuW(
+                    menu,
+                    MF_BYCOMMAND,
+                    *id as usize,
+                    windows::core::PCWSTR(wide.0),
+                );
+                free_wstr(wide);
+            }
+        }
+        let mut pt = POINT { x: 0, y: 0 };
+        if WindowsAndMessaging::GetCursorPos(&mut pt).is_ok() {
+            // C# m.Show(Cursor.Position): the menu must see foreground messages.
+            let _ = WindowsAndMessaging::SetForegroundWindow(owner);
+            let cmd = WindowsAndMessaging::TrackPopupMenu(
+                menu,
+                WindowsAndMessaging::TPM_RETURNCMD | WindowsAndMessaging::TPM_RIGHTBUTTON,
+                pt.x,
+                pt.y,
+                None,
+                owner,
+                None,
+            );
+            if cmd.as_bool() && cmd.0 != 0 {
+                // BOOL from TrackPopupMenu with TPM_RETURNCMD is the command id.
+                run(ptr, cmd.0 as u32);
+            }
+        }
+        let _ = WindowsAndMessaging::DestroyMenu(menu);
+    }
 }
 
+/// C# Commands.cs TabMenu(Tab t): pin/unpin, duplicate, mute, close, close others.
+pub fn on_tab_menu(ptr: *mut App, tab_id: i64) {
+    let (items, has_core) = {
+        let app = unsafe { &*ptr };
+        let Some(t) = tabs::tab_by_id(app, tab_id) else { return };
+        let mut items: Vec<(u32, String)> = vec![
+            (
+                1,
+                loc(
+                    app,
+                    if t.pinned { "Unpin" } else { "Pin" },
+                    if t.pinned { "Lösen" } else { "Anheften" },
+                )
+                .into(),
+            ),
+        ];
+        let dup = !t.home && !t.url.is_empty();
+        if dup {
+            items.push((2, loc(app, "Duplicate", "Duplizieren").into()));
+        }
+        if t.core.is_some() {
+            items.push((
+                3,
+                loc(
+                    app,
+                    if t.muted() { "Unmute" } else { "Mute" },
+                    if t.muted() { "Stummschalten aufheben" } else { "Stumm schalten" },
+                )
+                .into(),
+            ));
+        }
+        items.push((0, String::new())); // separator
+        items.push((4, loc(app, "Close", "Schließen").into()));
+        let others = app.tabs.iter().any(|x| x.id != tab_id && !x.pinned);
+        if others {
+            items.push((5, loc(app, "Close other tabs", "Andere Tabs schließen").into()));
+        }
+        (items, t.core.is_some())
+    };
+
+    track_menu(ptr, &items, move |ptr, cmd| match cmd {
+        1 => {
+            if let Some(t) = tabs::tab_by_id_mut(unsafe { &mut *ptr }, tab_id) {
+                t.pinned = !t.pinned;
+            }
+            tabs::changed(ptr);
+        }
+        2 => {
+            let (url, is_private) = match tabs::tab_by_id(unsafe { &*ptr }, tab_id) {
+                Some(t) => (t.url.clone(), t.is_private),
+                None => return,
+            };
+            tabs::open_url(ptr, Some(url), true, is_private);
+        }
+        3 if has_core => {
+            let muted = match tabs::tab_by_id(unsafe { &*ptr }, tab_id) {
+                Some(t) => t.muted(),
+                None => return,
+            };
+            if let Some(t) = tabs::tab_by_id_mut(unsafe { &mut *ptr }, tab_id) {
+                t.set_muted(!muted);
+            }
+        }
+        4 => tabs::close_tab(ptr, tab_id),
+        5 => {
+            // C# foreach (Tab x in Tabs.ToList()) — snapshot first: close_tab mutates.
+            let others: Vec<i64> = {
+                let app = unsafe { &*ptr };
+                app.tabs
+                    .iter()
+                    .filter(|x| x.id != tab_id && !x.pinned)
+                    .map(|x| x.id)
+                    .collect()
+            };
+            for id in others {
+                tabs::close_tab(ptr, id);
+            }
+        }
+        _ => {}
+    });
+}
+
+/// C# Commands.cs MainMenu() + Features.FeatureMenu(): Win32 context menu.
 pub fn on_main_menu(ptr: *mut App) {
-    let app = unsafe { &*ptr };
-    toast(app, "main menu pending platform.rs");
+    let items: Vec<(u32, String)> = vec![
+        (
+            1,
+            loc(unsafe { &*ptr }, "New tab\tCtrl+T", "Neuer Tab\tStrg+T").into(),
+        ),
+        (
+            2,
+            loc(
+                unsafe { &*ptr },
+                "New private tab\tCtrl+Shift+N",
+                "Neuer privater Tab\tStrg+Umschalt+N",
+            )
+            .into(),
+        ),
+        (
+            3,
+            loc(
+                unsafe { &*ptr },
+                "Reopen closed tab\tCtrl+Shift+T",
+                "Geschlossenen Tab wieder öffnen\tStrg+Umschalt+T",
+            )
+            .into(),
+        ),
+        (0, String::new()),
+        (
+            4,
+            loc(unsafe { &*ptr }, "Bookmarks", "Lesezeichen").into(),
+        ),
+        (
+            5,
+            loc(unsafe { &*ptr }, "History", "Verlauf").into(),
+        ),
+        (
+            6,
+            loc(
+                unsafe { &*ptr },
+                "Import from another browser",
+                "Aus anderem Browser importieren",
+            )
+            .into(),
+        ),
+        (0, String::new()),
+        (
+            7,
+            loc(unsafe { &*ptr }, "Reading list", "Leseliste").into(),
+        ),
+        (
+            8,
+            loc(
+                unsafe { &*ptr },
+                "Save page for later\tCtrl+Shift+B",
+                "Seite für später speichern\tStrg+Umschalt+B",
+            )
+            .into(),
+        ),
+        (
+            9,
+            loc(unsafe { &*ptr }, "Tab groups", "Tab-Gruppen").into(),
+        ),
+        (
+            10,
+            loc(unsafe { &*ptr }, "Notes", "Notizen").into(),
+        ),
+        (
+            11,
+            loc(unsafe { &*ptr }, "Mini player", "Mini-Player").into(),
+        ),
+        (0, String::new()),
+        (
+            12,
+            loc(unsafe { &*ptr }, "Settings", "Einstellungen").into(),
+        ),
+    ];
+
+    track_menu(ptr, &items, move |ptr, cmd| {
+        unsafe {
+            match cmd {
+                1 => tabs::new_tab(ptr, false),
+                2 => tabs::new_tab(ptr, true),
+                3 => tabs::reopen_closed(ptr),
+                // C# ShowPanel(name); the import panel also clears import_result.
+                4 => tabs::show_panel(ptr, "bookmarks"),
+                5 => tabs::show_panel(ptr, "history"),
+                6 => {
+                    (*ptr).import_result.clear();
+                    tabs::show_panel(ptr, "import");
+                }
+                7 => tabs::show_panel(ptr, "reading"),
+                9 => tabs::show_panel(ptr, "groups"),
+                10 => tabs::show_panel(ptr, "notes"),
+                // C# Mini(active, false) — non-quiet so the toast fires when no video plays.
+                11 => {
+                    let id = (*ptr).active_id.unwrap_or(0);
+                    commands::mini(ptr, id, false);
+                }
+                12 => tabs::show_panel(ptr, "settings"),
+                _ => {}
+            }
+        }
+    });
 }
 
 pub fn on_pick_wallpaper(ptr: *mut App) {
@@ -1016,7 +1247,8 @@ pub fn on_run_import(ptr: *mut App, name: String, what: String) {
             let hist = what.contains("history");
             let mut r = yozora_importer::read(&source, marks, hist);
             let errors = std::mem::take(&mut r.errors);
-            unsafe {
+            // unsafe block: the outer `unsafe` fn body already covers this scope.
+            {
                 let ptr = raw as *mut App;
                 defer_raw(ptr, move || {
                     let app = &mut *ptr;
