@@ -73,4 +73,14 @@ grows with BLOCK lines. Release builds must produce no log file.
 
 **Test steps:** Settings panel → "Update filter lists": button shows "Updating…" and re-enables after; <profile>/Filters/ contains the three .txt files; reload loads them. Toggle startup on/off in settings, verify HKCU\…\Run Yozora value appears/disappears (regedit) and restarts correctly. Wallpaper picker: Settings → pick a .png/.mp4 → copied to Wallpapers as custom-*, old custom-* removed, wallpaper switches to custom; >300 MB file shows the toast.
 
-## Task 6 — Remaining REVIEW.md items (next)
+## Task 6 — Remaining REVIEW.md items ✅ committed (01395f7)
+**Changes:**
+- **rs/importer/src/lib.rs**: `LIMIT = 5000` + new `TOP_LIMIT = 60`; all five queries pass the right limit (both visit_count DESC lists get TOP_LIMIT, matching C# Import.cs). New `copy_shared()` replaces fs::copy in WithCopy: CreateFileW with GENERIC_READ + FILE_SHARE_READ|WRITE|DELETE so a running source browser can't hold an exclusive lock; 64 KB ReadFile loop. Non-Windows fallback keeps fs::copy.
+- **rs/importer/Cargo.toml**: windows 0.62 dep (Win32_Foundation, Win32_Security, Win32_System_IO, Win32_Storage_FileSystem).
+- **rs/core/src/nav.rs**: `is_plain_http` now uses full Uri.IsLoopback parity — whole 127/8 range via url::Host Ipv4/Ipv6 is_loopback(), ::1, localhost and *.localhost (C# Nav.cs IsPlainHttp). Tests extended: http://127.0.0.2/, http://[::1]:3000/, http://foo.localhost/ all rejected.
+- **rs/app/src/tabs.rs** FaviconChanged handler: C# Protection.cs parity — empty stream or oversized icon now *clears* the tab icon (before it kept the old one); push_state after either way.
+- **rs/app/src/main.rs**: `check_webview2_runtime()` before run() calls GetAvailableCoreWebView2BrowserVersionString via webview2-com-sys 0.39 direct dep; on failure MessageBoxW "The Microsoft Edge WebView2 Runtime could not be loaded…" (C# Program.cs).
+- **rs/app/Cargo.toml**: added webview2-com-sys = "0.39".
+
+**Test steps:** clean build finds source\filters and imports work with a browser running (no lock errors). Open http://127.0.0.2:port/ test page → allowed, not upgraded to https. Import history from Chrome while Chrome is open → succeeds. Visit a site without favicon → tab icon empty; clear it again after an oversized one.
+
