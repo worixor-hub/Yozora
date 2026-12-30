@@ -33,4 +33,14 @@ grows with BLOCK lines. Release builds must produce no log file.
 
 **Test steps:** run debug exe from rs/target/debug → no toast, shield count > 0 on ad-heavy site. Temporarily rename project filters/ folder → toast appears at startup.
 
-## Task 3 — Browser import like Import.cs (in progress)
+## Task 3 — Browser import like Import.cs ✅ built, not tested in app
+**Problem:** `import_source_names()` returned empty and `on_run_import` was a "pending" toast. The yozora-importer crate (find/read/merge) existed but nothing called it.
+
+**Changes — rs/app/src/main.rs:**
+- `browser_sources()` = Import.Find(LOCALAPPDATA, APPDATA) via yozora_importer::find; used by import_source_names() so the panel lists real profiles (commands.rs push_app already calls it).
+- `on_run_import(ptr, name, what)` ported from Protection.cs RunImport: find source by NAME (page sends list names only), guard `importing`, set importing=true + clear result + push_app; worker thread does read() (bookmarks/history flags from `what` string); defer_raw back to UI thread → merge into store.data, build localized result "<name>: N bookmarks and M history entries added." (+ Problem: … when errors), save_and_push. Same pointer-crossing contract as load_filters_async.
+- Note: importer crate was already wired in rs/app/Cargo.toml (warning gone).
+
+**Test steps:** open app → menu/panel "Import from another browser" → sources listed; check Bookmarks and/or History, press Import → result line appears with counts. Second import of same source adds 0.
+
+## Task 4 — Main menu + tab menu like MainForm.cs (in progress)

@@ -948,8 +948,15 @@ fn parse_message(text: &str) -> (String, String, String) {
 
 // ---------- thin hooks for Qwen Code's modules (wired once Qwen commits them) ----------
 
+/// C# Protection.cs Sources(): Import.Find(LocalAppData, ApplicationData).
+pub fn browser_sources() -> Vec<yozora_importer::Source> {
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+    let roaming = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
+    yozora_importer::find(PathBuf::from(local).as_path(), PathBuf::from(roaming).as_path())
+}
+
 pub fn import_source_names() -> Vec<String> {
-    Vec::new()
+    browser_sources().iter().map(|s| s.name.clone()).collect()
 }
 
 pub fn platform_startup_enabled() -> bool {
@@ -986,9 +993,65 @@ pub fn on_pick_wallpaper(ptr: *mut App) {
     toast(app, "wallpaper picker pending platform.rs");
 }
 
-pub fn on_run_import(ptr: *mut App, _name: String, _what: String) {
-    let app = unsafe { &*ptr };
-    toast(app, "importer pending import_bridge.rs");
+/// C# Protection.cs RunImport(name, what): find the source by name (the page only
+/// sends a list name, never a path), read bookmarks/history on a worker thread,
+/// merge into store.Data, report counts. Night task 3.
+pub fn on_run_import(ptr: *mut App, name: String, what: String) {
+    unsafe {
+        let app = &*ptr;
+        if app.importing {
+            return;
+        }
+        let Some(source) = browser_sources().into_iter().find(|s| s.name == name) else {
+            return;
+        };
+        (*ptr).importing = true;
+        (*ptr).import_result.clear();
+        commands::push_app(&*ptr);
+
+        // Read the source browser on a worker thread (C# Task.Run(Import.Read)).
+        let raw = ptr as usize; // dereferenced again only on the UI thread inside defer_raw.
+        std::thread::spawn(move || {
+            let marks = what.contains("bookmarks");
+            let hist = what.contains("history");
+            let mut r = yozora_importer::read(&source, marks, hist);
+            let errors = std::mem::take(&mut r.errors);
+            unsafe {
+                let ptr = raw as *mut App;
+                defer_raw(ptr, move || {
+                    let app = &mut *ptr;
+                    if (*ptr).destroyed {
+                        return;
+                    }
+                    let (b, h) = yozora_importer::merge(&mut app.store.data, r);
+                    let mut result = format!(
+                        "{}: {}{} and {}{}",
+                        source.name,
+                        b,
+                        loc(app, " bookmarks", " Lesezeichen"),
+                        h,
+                        loc(app, " history entries added.", " Verlaufseinträge hinzugefügt."),
+                    );
+                    if !errors.is_empty() {
+                        result.push(' ');
+                        result.push_str(loc(app, "Problem: ", "Problem: "));
+                        for e in &errors {
+                            result.push_str(e);
+                            result.push(' ');
+                        }
+                        result.push_str(loc(
+                            app,
+                            "Close that browser completely and try again.",
+                            "Schließe den Browser vollständig und versuche es erneut.",
+                        ));
+                    }
+                    (*ptr).import_result = result;
+                    (*ptr).importing = false;
+                    tabs::save_and_push(ptr);
+                });
+            }
+        });
+    }
 }
 
 pub fn on_update_filters(ptr: *mut App) {
