@@ -52,6 +52,7 @@ function el(tag, props, ...kids) {
   n.append(...kids.filter(k => k !== null && k !== undefined));
   return n;
 }
+function reducedMotion(){ return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 function translate() {
   document.documentElement.lang = lang;
   for (const n of document.querySelectorAll('[data-title]')) n.title = tr(n.dataset.title);

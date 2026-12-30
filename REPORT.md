@@ -129,3 +129,21 @@ grows with BLOCK lines. Release builds must produce no log file.
 **Sources / licensing:** all six built-in wallpapers (starfall, sakura, rain, sea, meadow, festival) are drawn procedurally in `rs/app/ui/wall.js` — Yozora's own code, no third-party art and no license files needed. The only file-based wallpaper is "custom", which is the user's own file picked via Settings → Wallpaper (copied to `<profile>/Wallpapers`, task 5). No downloads or free-license assets were added.
 
 **Test steps:** debug build → Settings → Appearance: six wallpaper tiles (thumbnails render the scenes) + custom; pick Mountain meadow and Summer festival → home background shows the scenes, animation toggle animates clouds/shimmer/birds and lanterns/fireworks/embers respectively; reload keeps the choice; German UI shows Bergwiese/Sommernachtsfest.
+
+## Task 11 — Animations (reduce motion) ✅ committed
+
+`prefers-reduced-motion` (Windows Settings → Accessibility → Animation effects) is now respected everywhere:
+
+- **common.js (rs + source copies):** new `reducedMotion()` helper — checks `matchMedia('(prefers-reduced-motion: reduce)')`.
+- **wall.js (rs + source copies):** `Wallpaper.run()` — when reduced motion is on, it draws one static frame (`this.draw()`) and returns instead of starting the rAF loop. Scenes stay fully visible; only the animation stops.
+- **app.css (rs + source copies):** `@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}` — kills button hovers, panel slide-ins, toasts.
+
+C# mirror updated too, so both UI trees stay identical.
+
+**Build:** cached-clean build, 7 test suites ok (importer now 2 tests).
+
+**How I test:** Windows Settings → Accessibility → Visual effects → Animation effects **Off** → restart Yozora → wallpaper shows a static frame, buttons/panels open with no slide, no toast animation. Back On → animations return.
+
+## Task 12 — WebView2 extensions
+
+*(see next section when done)*

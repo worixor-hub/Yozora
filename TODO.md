@@ -12,6 +12,6 @@ Follow NIGHT.md
 - [x] **8. Accent colors** — 8+ presets and a custom color picker. Built+committed on `night` (c50838b). Built, not tested in app.
 - [x] **9. Wallpapers** — nature + anime wallpapers; only free-license files or user's own. List sources. Built+committed on `night`. Built, not tested in app. Sources: all 6 built-ins are drawn in code by rs/app/ui/wall.js (Yozora's own authorship, no third-party assets); custom wallpaper = the user's own file via Settings picker.
 - [ ] **10. Logo** — original night-sky logo as SVG and .ico.
-- [ ] **11. Animations** — subtle animations respecting Windows "reduce motion" setting.
+- [x] **11. Animations** — subtle animations respecting Windows "reduce motion" setting. Built+committed on `night`. Built, not tested in app. `reducedMotion()` in common.js (both UI copies); wall.js `run()` paints one static frame instead of looping when reduced; app.css media query kills all CSS animation/transition. Test: Windows Settings → Accessibility → Visual effects → Animation effects off → restart Yozora → wallpaper static, panels open instantly.
 - [ ] **12. Extension support** — WebView2 extensions so Bitwarden can be installed.
 - [ ] **13. Feature parity audit** — check every C# feature works in Rust; list what's missing.

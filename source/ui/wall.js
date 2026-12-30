@@ -242,6 +242,7 @@ window.Wallpaper = class {
   run() {
     cancelAnimationFrame(this.frame); this.frame = 0; this.last = 0;
     if (!this.name || !this.moving || document.hidden) return;
+    if (typeof reducedMotion === 'function' && reducedMotion()) { this.draw(); return; }  // one static frame
     const step = ms => {
       this.frame = requestAnimationFrame(step);
       if (this.last && ms - this.last < 32) return;          // about 30 fps
