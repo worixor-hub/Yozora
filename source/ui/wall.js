@@ -79,6 +79,7 @@ function drift(seed, n) { const r = rng(seed); return Array.from({ length: n }, 
 const wrap = (v, m) => ((v % m) + m) % m;
 
 const stars = drift(7, 260), petals = drift(19, 90), drops = drift(31, 150), beads = drift(41, 110), motes = drift(53, 40);
+const bursts = drift(23, 6), embers = drift(67, 34), pollen = drift(71, 46);
 
 const SCENES = {
   starfall: {
@@ -222,6 +223,107 @@ const SCENES = {
       for (const [x, y, a, b] of motes) {
         g.globalAlpha = .2 + .3 * Math.abs(Math.sin(t + b * 9));
         circle(g, wrap(x + t * 8, W), wrap(y - t * (8 + a * 14), H), 1.5 + a * 2.5, '#fff');
+      }
+      g.globalAlpha = 1;
+    }
+  },
+  festival: {
+    still(g) {
+      g.fillStyle = grad(g, 0, 0, 0, H, [[0, '#0c1030'], [.55, '#232a5e'], [.85, '#4a3f7d'], [1, '#6e5a8f']]);
+      g.fillRect(0, 0, W, H);
+      glow(g, 1310, 150, 190, 'rgba(215,225,255,.4)'); circle(g, 1310, 150, 44, '#f2f4ff');
+      circle(g, 1296, 140, 8, '#dfe3fa');
+      const r = rng(17);
+      for (let i = 0; i < 22; i++) {            // distant town
+        const x = i * 76 + r() * 18, hh = 40 + r() * 90;
+        g.fillStyle = '#1b1f45'; g.fillRect(x, 760 - hh, 60, hh);
+        g.fillStyle = '#ffd98a'; if (r() > .4) g.fillRect(x + 14, 772 - hh, 9, 11);
+      }
+      g.fillStyle = '#8a2f3c';                  // torii gate
+      g.fillRect(240, 640, 26, 260); g.fillRect(520, 640, 26, 260);
+      g.fillRect(205, 628, 375, 26); g.fillRect(225, 672, 335, 18); g.fillRect(366, 628, 26, 48);
+      hill(g, 812, 16, '#141633', 2);
+    },
+    move(g, t) {
+      const quad = (x0, y0, cx, cy, x1, y1, u) => {
+        const v = 1 - u;
+        return [v * v * x0 + 2 * u * v * cx + u * u * x1, v * v * y0 + 2 * u * v * cy + u * u * y1];
+      };
+      // lantern strings across the sky
+      for (const [x0, y0, x1, y1, sag, n] of [[-20, 210, 820, 150, 130, 9], [780, 160, 1620, 240, 120, 9]]) {
+        g.strokeStyle = 'rgba(16,16,38,.85)'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2, y0 + sag, x1, y1); g.stroke();
+        for (let i = 1; i < n; i++) {
+          const [lx, ly] = quad(x0, y0, (x0 + x1) / 2, y0 + sag, x1, y1, i / n);
+          const fl = .8 + .2 * Math.sin(t * 3 + i * 2.1);
+          glow(g, lx, ly + 16, 44 * fl, 'rgba(255,170,90,.35)');
+          g.fillStyle = '#ffb45e'; g.beginPath(); g.ellipse(lx, ly + 16, 11, 14, 0, 0, TAU); g.fill();
+          g.fillStyle = '#ffd9a0'; g.beginPath(); g.ellipse(lx, ly + 13, 6, 8, 0, 0, TAU); g.fill();
+          g.fillStyle = '#5e2c22'; g.fillRect(lx - 5, ly, 10, 5); g.fillRect(lx - 5, ly + 28, 10, 4);
+        }
+      }
+      // fireworks
+      const cols = ['#ffd36a', '#ff8fb8', '#8fd3ff', '#c9a6ff', '#a6ffc9'];
+      for (const [bx, by, a, b] of bursts) {
+        const p = wrap(t * (.3 + a * .18) + b * 2.2, 2.4);
+        if (p > 1.5) continue;
+        const x = 180 + bx * .78, y = 90 + by * .34, rad = (1 - Math.pow(1 - Math.min(p, 1), 2.2)) * (170 + a * 160);
+        const fade = Math.pow(Math.max(0, 1 - p / 1.5), 1.3);
+        for (let i = 0; i < 42; i++) {
+          const ang = i / 42 * TAU + b * 6;
+          const px = x + Math.cos(ang) * rad, py = y + Math.sin(ang) * rad + p * p * 55;
+          g.globalAlpha = fade * (.55 + .45 * Math.sin(t * 9 + i));
+          circle(g, px, py, 2.6 * (1 - p * .45) + .6, cols[i % cols.length]);
+        }
+        if (p < .18) { g.globalAlpha = 1 - p / .18; glow(g, x, y, 60, 'rgba(255,240,210,.8)'); }
+      }
+      g.globalAlpha = 1;
+      for (const [x, y, a, b] of embers) {      // rising embers
+        g.globalAlpha = .25 + .45 * Math.abs(Math.sin(t * 2 + b * 9));
+        circle(g, wrap(x + Math.sin(t * .8 + b * 6) * 26, W), wrap(y - t * (16 + a * 26), H + 30) - 15, 1.4 + a * 2, '#ffb45e');
+      }
+      g.globalAlpha = 1;
+      girl(g, 1090, 852, 1.15, t, { body: '#191b3f', top: '#e8ecff', hair: '#100f2b', shine: '#8ea2ff', ribbon: '#ffb45e' });
+    }
+  },
+  meadow: {
+    still(g) {
+      g.fillStyle = grad(g, 0, 0, 0, H, [[0, '#2c3e78'], [.4, '#7f6fb0'], [.7, '#e8a87c'], [1, '#ffd9a8']]);
+      g.fillRect(0, 0, W, H);
+      glow(g, 800, 560, 380, 'rgba(255,230,180,.75)'); circle(g, 800, 560, 62, '#fff4d8');
+      hill(g, 470, 90, '#5a5488', 1.3);          // far ridge
+      hill(g, 560, 70, '#413c6e', 4.1);          // near ridge
+      g.fillStyle = grad(g, 0, 610, 0, 720, [[0, '#a8c8e8'], [1, '#6f9cc8']]);
+      g.fillRect(0, 610, W, 110);                 // lake
+      g.fillStyle = 'rgba(255,240,200,.5)'; g.fillRect(740, 610, 120, 110); // sun path
+      hill(g, 760, 16, '#4a7a52', 2.2);           // meadow
+      hill(g, 830, 12, '#39603f', 5);             // front meadow
+      const r = rng(29);
+      for (let i = 0; i < 90; i++) {              // flowers
+        const x = r() * W, y = 770 + r() * 120;
+        circle(g, x, y, 2.5 + r() * 2.5, ['#ffd36a', '#ff9fc0', '#e8ecff', '#c9a6ff'][i % 4]);
+      }
+    },
+    move(g, t) {
+      cloud(g, wrap(300 + t * 16, W + 500) - 250, 230, 1.25, '#c9b8d8', '#f4e8f0', 31);
+      cloud(g, wrap(1100 + t * 11, W + 500) - 250, 340, .9, '#d8c4dc', '#f8eef4', 37);
+      g.strokeStyle = 'rgba(255,250,235,.5)'; g.lineCap = 'round';  // lake shimmer
+      const r = rng(9);
+      for (let i = 0; i < 46; i++) {
+        const y = 615 + r() * 100, len = 12 + r() * 30;
+        g.globalAlpha = Math.max(0, Math.sin(t * (1.2 + r()) + r() * 9)) * .6; g.lineWidth = 1.4;
+        const x = wrap(r() * W + t * 9, W);
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y); g.stroke();
+      }
+      g.globalAlpha = 1;
+      g.strokeStyle = '#3a3450'; g.lineWidth = 3;  // birds
+      for (const [x, y, a] of [[420, 260, 0], [520, 300, 2], [350, 330, 4]]) {
+        const bx = wrap(x + t * 24, W + 80) - 40, by = y + Math.sin(t * .9 + a) * 14, f = Math.sin(t * 4 + a) * 8;
+        g.beginPath(); g.moveTo(bx - 18, by - f); g.quadraticCurveTo(bx - 8, by - 9, bx, by); g.quadraticCurveTo(bx + 8, by - 9, bx + 18, by - f); g.stroke();
+      }
+      for (const [x, y, a, b] of pollen) {         // warm pollen drifting up
+        g.globalAlpha = .25 + .4 * Math.abs(Math.sin(t * 1.4 + b * 9));
+        circle(g, wrap(x + t * (10 + a * 16), W), wrap(y - t * (6 + b * 12), H), 1.3 + a * 2.2, '#ffe9b0');
       }
       g.globalAlpha = 1;
     }

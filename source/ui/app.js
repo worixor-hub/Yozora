@@ -1,12 +1,15 @@
 'use strict';
-const WALLS = [['starfall', 'Starfall hill'], ['sakura', 'Sakura evening'], ['rain', 'Rainy window'], ['sea', 'Summer sea']];
+const WALLS = [['starfall', 'Starfall hill'], ['sakura', 'Sakura evening'], ['rain', 'Rainy window'], ['sea', 'Summer sea'], ['meadow', 'Mountain meadow'], ['festival', 'Summer festival']];
+// Night task 8: accent presets; the last swatch is the custom color picker.
+const ACCENTS = [['#9db4ff', 'Periwinkle'], ['#7dd3fc', 'Sky'], ['#5eead4', 'Teal'], ['#34d399', 'Mint'],
+  ['#fbbf24', 'Amber'], ['#fb7185', 'Rose'], ['#c084fc', 'Orchid'], ['#e2e8f0', 'Ice']];
 let data = null, lastView = '', filter = '';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wall = new Wallpaper($('#sky'));
 $('#go').append(icon('arrow'));
 $('#leave').append(icon('close'));
 const thumbs = {};
-let importFrom = '', importBookmarks = true, importHistory = true;
+let importFrom = '', importBookmarks = true, importHistory = true, importEngine = true, importHome = true;
 function thumb(id) {
   if (!thumbs[id]) {
     const c = document.createElement('canvas');
@@ -123,7 +126,7 @@ const PANELS = {
     return [box, list];
   }],
   import: ['Import from another browser', () => {
-    const note = el('p', { className: 'note', textContent: tr('Bookmarks and history are copied. Passwords and logins are never read.') });
+    const note = el('p', { className: 'note', textContent: tr('Bookmarks, history, the search engine and the homepage are copied. Passwords and logins are never read.') });
     if (!data.sources.length) return [note, el('p', { textContent: tr('No other browser was found on this PC.') })];
     if (!data.sources.includes(importFrom)) importFrom = data.sources[0];
     const list = el('div', { className: 'sources' }, ...data.sources.map(n => {
@@ -137,11 +140,12 @@ const PANELS = {
       return setting('', label, c);
     };
     const go = button(data.importing ? 'Importing…' : 'Import', () => {
-      const what = [importBookmarks && 'bookmarks', importHistory && 'history'].filter(Boolean).join(',');
+      const what = [importBookmarks && 'bookmarks', importHistory && 'history', importEngine && 'searchengine', importHome && 'homepage'].filter(Boolean).join(',');
       if (what) send('import', importFrom, what);
     }, 'primary');
     go.disabled = data.importing;
     return [note, list, box('Bookmarks', importBookmarks, v => importBookmarks = v), box('History', importHistory, v => importHistory = v),
+      box('Search engine', importEngine, v => importEngine = v), box('Homepage', importHome, v => importHome = v),
       el('small', { textContent: tr('Close the other browser first for the best result.') }), go,
       ...(data.importResult ? [el('p', { className: 'result', textContent: data.importResult })] : [])];
   }],
@@ -155,14 +159,28 @@ const PANELS = {
     const walls = el('div', { className: 'walls' },
       ...WALLS.map(([id, label]) => tile(id, label, el('img', { src: thumb(id), alt: '' }), () => send('set', 'wallpaper', id))),
       tile('custom', 'Your own image or video…', el('i', {}, icon('plus')), () => send('pickWallpaper')));
+    const accentHex = (s.accent || '').toLowerCase();
+    const swatch = (hex, label) => {
+      const b = el('button', { type: 'button', title: label, 'aria-label': label, className: accentHex === hex ? 'on' : '' });
+      b.style.background = hex;
+      b.onclick = () => send('set', 'accent', hex);
+      return b;
+    };
     const color = el('input', { type: 'color', value: s.accent });
     color.onchange = () => send('set', 'accent', color.value);
+    const isPreset = ACCENTS.some(([hex]) => hex === accentHex);
+    const custom = el('button', { type: 'button', title: tr('Custom'), 'aria-label': tr('Custom'), className: isPreset ? '' : 'on' });
+    custom.onclick = () => color.click();
+    const accents = el('div', { className: 'accents' },
+      ...ACCENTS.map(([hex, label]) => swatch(hex, tr(label))), custom);
     const name = el('input', { type: 'text', value: s.name || '', maxLength: 30 });
     name.onchange = () => send('set', 'name', name.value);
+    const hp = el('input', { type: 'text', value: s.homepage || '', maxLength: 2048, placeholder: tr('https://…') });
+    hp.onchange = () => send('set', 'homepage', hp.value);
     const update = button(data.updating ? 'Updating…' : 'Update filter lists', () => send('updateFilters'));
     update.disabled = data.updating;
     const head = t => el('h2', { textContent: tr(t) });
-    return [head('Appearance'), walls, check('motion', 'Animation', s.motion), setting('accent', 'Accent color', color),
+    return [head('Appearance'), walls, check('motion', 'Animation', s.motion), accents, setting('accent', 'Accent color', color),
       setting('name', 'Your name', name), choice('lang', 'Language', s.lang, [['en', 'English'], ['de', 'Deutsch']]),
       head('Privacy'), check('adblock', 'Ad and tracker blocker', s.adblock),
       el('small', { textContent: data.rules.toLocaleString(lang) + ' ' + tr('filter rules loaded') }), update,
@@ -171,6 +189,7 @@ const PANELS = {
       head('General'), choice('engine', 'Search engine', s.engine, [['ddg', 'DuckDuckGo'], ['google', 'Google'], ['bing', 'Bing'], ['startpage', 'Startpage']]),
       check('restore', 'Restore tabs on start', s.restore), check('rememberClosed', 'Remember closed tabs', s.rememberClosed),
       check('autoMini', 'Automatic mini player', s.autoMini), check('', 'Start with Windows', data.startup, 'startup'),
+      setting('homepage', 'Homepage', hp),
       button('Import from another browser', () => send('panel', 'import'))];
   }],
   blocked: ['Blocked', () => [el('p', { textContent: tr('This site does not offer a secure connection, so it was not opened.') }),

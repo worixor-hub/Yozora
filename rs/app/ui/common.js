@@ -23,6 +23,8 @@ const DE = {
  'Save page for later':'Seite später lesen','Pause animation':'Animation anhalten','Play animation':'Animation starten',
  'Import from another browser':'Aus anderem Browser importieren','Import':'Importieren','Importing…':'Wird importiert…',
  'Bookmarks and history are copied. Passwords and logins are never read.':'Lesezeichen und Verlauf werden kopiert. Passwörter und Anmeldungen werden nie gelesen.',
+ 'Bookmarks, history, the search engine and the homepage are copied. Passwords and logins are never read.':'Lesezeichen, Verlauf, die Suchmaschine und die Startseite werden kopiert. Passwörter und Anmeldungen werden nie gelesen.',
+ 'Homepage':'Startseite',
  'No other browser was found on this PC.':'Auf diesem PC wurde kein anderer Browser gefunden.',
  'Close the other browser first for the best result.':'Schließe den anderen Browser vorher, dann klappt es am besten.',
  'Ad and tracker blocker':'Werbe- und Tracker-Blocker','filter rules loaded':'Filterregeln geladen','Update filter lists':'Filterlisten aktualisieren','Updating…':'Wird aktualisiert…',
