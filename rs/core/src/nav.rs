@@ -128,10 +128,25 @@ pub fn allowed(url: &str) -> bool {
     host != INTERNAL_HOST && !host.ends_with(&format!(".{}", INTERNAL_HOST))
 }
 
+/// C# Nav.cs IsPlainHttp: scheme http && !u.IsLoopback — loopback covers every
+/// 127.x address, ::1 and *.localhost (url crate lowercases the host).
 pub fn is_plain_http(url: &str) -> bool {
     match Url::parse(url) {
-        Ok(u) => u.scheme() == "http" && !u.host_str().map(|h| h == "127.0.0.1" || h == "::1" || h.ends_with(".localhost")).unwrap_or(false),
+        Ok(u) => u.scheme() == "http" && !is_loopback_host(&u),
         Err(_) => false,
+    }
+}
+
+fn is_loopback_host(u: &Url) -> bool {
+    let host = u.host_str().unwrap_or("");
+    if host.ends_with(".localhost") || host == "localhost" {
+        return true;
+    }
+    match u.host() {
+        // Url::Host::Ipv4 covers 127.x; Ipv6 the ::1 form.
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
     }
 }
 
@@ -184,6 +199,10 @@ mod tests {
         assert!(!allowed("ms-settings:foo"));
         assert!(is_plain_http("http://example.com"));
         assert!(!is_plain_http("http://127.0.0.1:8000"));
+        // C# Uri.IsLoopback covers the whole 127/8 range, ::1 and *.localhost.
+        assert!(!is_plain_http("http://127.0.0.2/"));
+        assert!(!is_plain_http("http://[::1]:3000/"));
+        assert!(!is_plain_http("http://foo.localhost/"));
         assert_eq!(to_https("http://example.com/a?b=1"), "https://example.com/a?b=1");
     }
 

@@ -1468,16 +1468,22 @@ document.adoptedStyleSheets=[...document.adoptedStyleSheets,s]}})({encoded})"
                     if hr.is_err() || (*ptr).destroyed {
                         return Ok(());
                     }
-                    let Some(stream) = stream else { return Ok(()) };
-                    if let Some(bytes) = read_stream_capped(&stream, 100_000) {
-                        if !bytes.is_empty() && bytes.len() < 100_000 {
-                            let url = format!("data:image/png;base64,{}", commands::base64_encode(&bytes));
-                            if let Some(t) = tab_by_id_mut(&mut *ptr, tab_id) {
-                                t.icon = url;
-                            }
-                            push_state(&mut *ptr);
-                        }
+                    // C# Protection.cs: icon = 0 < len < 100000 ? dataURL : "".
+                    let bytes = match &stream {
+                        Some(s) => read_stream_capped(s, 100_000),
+                        None => None,
+                    };
+                    if let Some(t) = tab_by_id_mut(&mut *ptr, tab_id) {
+                        t.icon = match &bytes {
+                            Some(b) if !b.is_empty() && b.len() < 100_000 => format!(
+                                "data:image/png;base64,{}",
+                                commands::base64_encode(b)
+                            ),
+                            // Empty stream or oversized icon: clear it like C#.
+                            _ => String::new(),
+                        };
                     }
+                    push_state(&mut *ptr);
                     Ok(())
                 }));
                 let _ = c15.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &handler);

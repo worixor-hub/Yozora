@@ -11,7 +11,10 @@ use rusqlite::Connection;
 use serde_json::Value;
 use yozora_core::{nav, Data, Link, MAX_HISTORY};
 
+/// C# Import.cs Limit — full history/bookmark queries.
 const LIMIT: i64 = 5000;
+/// C# Import.cs top lists — "LIMIT 60" on both visit_count DESC queries.
+const TOP_LIMIT: i64 = 60;
 
 type BoxResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -80,10 +83,10 @@ pub fn read(s: &Source, bookmarks: bool, history: bool) -> Imported {
             let res = with_copy(&s.folder.join("History"), |db| {
                 query(db,
                     "SELECT url,title,last_visit_time FROM urls WHERE hidden=0 ORDER BY last_visit_time DESC LIMIT ?",
-                    &mut r.history, chromium_ms)?;
+                    LIMIT, &mut r.history, chromium_ms)?;
                 query(db,
                     "SELECT url,title,last_visit_time FROM urls WHERE hidden=0 ORDER BY visit_count DESC LIMIT ?",
-                    &mut r.top, chromium_ms)
+                    TOP_LIMIT, &mut r.top, chromium_ms)
             });
             record(&mut r, res);
         }
@@ -93,17 +96,17 @@ pub fn read(s: &Source, bookmarks: bool, history: bool) -> Imported {
                 query(db,
                     "SELECT p.url,b.title,b.dateAdded FROM moz_bookmarks b JOIN moz_places p ON b.fk=p.id \
                      WHERE b.type=1 ORDER BY b.dateAdded LIMIT ?",
-                    &mut r.bookmarks, firefox_ms)?;
+                    LIMIT, &mut r.bookmarks, firefox_ms)?;
             }
             if history {
                 query(db,
                     "SELECT url,title,last_visit_date FROM moz_places WHERE last_visit_date IS NOT NULL \
                      ORDER BY last_visit_date DESC LIMIT ?",
-                    &mut r.history, firefox_ms)?;
+                    LIMIT, &mut r.history, firefox_ms)?;
                 query(db,
                     "SELECT url,title,last_visit_date FROM moz_places WHERE last_visit_date IS NOT NULL \
                      ORDER BY visit_count DESC LIMIT ?",
-                    &mut r.top, firefox_ms)?;
+                    TOP_LIMIT, &mut r.top, firefox_ms)?;
             }
             Ok(())
         });
@@ -133,7 +136,9 @@ fn with_copy(file: &Path, use_db: impl FnOnce(&Connection) -> BoxResult<()>) -> 
         for suffix in ["", "-wal", "-journal"] {
             let from = PathBuf::from(format!("{}{}", file.display(), suffix));
             if from.exists() {
-                fs::copy(&from, format!("{}{}", copy.display(), suffix))?;
+                // C# WithCopy opens the source with FileShare.ReadWrite | FileShare.Delete
+                // so a running browser cannot hold an exclusive lock.
+                copy_shared(&from, format!("{}{}", copy.display(), suffix))?;
             }
         }
         let conn = Connection::open(&copy)?;
@@ -143,14 +148,68 @@ fn with_copy(file: &Path, use_db: impl FnOnce(&Connection) -> BoxResult<()>) -> 
     result
 }
 
+#[cfg(windows)]
+/// C# WithCopy: FileStream(file + suffix, FileMode.Open, FileAccess.Read,
+/// FileShare.ReadWrite | FileShare.Delete). std::fs::copy opens read-only with no
+/// share mode, so a running source browser can block it; CreateFileW sets the shares.
+fn copy_shared(from: &Path, to: impl AsRef<Path>) -> BoxResult<()> {
+    use std::io::Write;
+    use windows::Win32::{
+        Foundation::{CloseHandle, GENERIC_READ},
+        Storage::FileSystem::{
+            CreateFileW,
+            ReadFile,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            FILE_SHARE_DELETE,
+            FILE_SHARE_MODE,
+            FILE_SHARE_READ,
+            FILE_SHARE_WRITE,
+        },
+    };
+    // NUL-terminated UTF-16 path that outlives the call.
+    let wide: Vec<u16> = from.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+    let src = unsafe {
+        CreateFileW(
+            windows::core::PCWSTR::from_raw(wide.as_ptr()),
+            GENERIC_READ.0,
+            FILE_SHARE_MODE(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0),
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )?
+    };
+    let result: BoxResult<()> = (|| {
+        let mut dst = fs::File::create(to)?;
+        // 64 KB chunks; the DBs are small and this keeps it simple.
+        let mut buf = vec![0u8; 65_536];
+        loop {
+            let mut read = 0u32;
+            unsafe { ReadFile(src, Some(&mut buf[..]), Some(&mut read), None) }?;
+            if read == 0 { break; }
+            dst.write_all(&buf[..read as usize])?;
+        }
+        Ok(())
+    })();
+    unsafe { let _ = CloseHandle(src); }
+    result
+}
+
+#[cfg(not(windows))]
+fn copy_shared(from: &Path, to: impl AsRef<Path>) -> BoxResult<()> {
+    fs::copy(from, to)?;
+    Ok(())
+}
+
 fn rand_tag() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     format!("{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())
 }
 
-fn query(db: &Connection, sql: &str, into: &mut Vec<Link>, to_ms: impl Fn(i64) -> i64) -> BoxResult<()> {
+fn query(db: &Connection, sql: &str, limit: i64, into: &mut Vec<Link>, to_ms: impl Fn(i64) -> i64) -> BoxResult<()> {
     let mut stmt = db.prepare(sql)?;
-    let mut rows = stmt.query_map([LIMIT], |row| {
+    let mut rows = stmt.query_map([limit], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default(), row.get::<_, i64>(2).unwrap_or(0)))
     })?;
     for row in rows.by_ref() {

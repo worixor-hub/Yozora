@@ -330,6 +330,23 @@ fn main() {
         return;
     }
 
+    // C# Program.cs: CoreWebView2Environment.GetAvailableBrowserVersionString() —
+    // a clean message when the Edge WebView2 Runtime is missing.
+    if let Err(e) = check_webview2_runtime() {
+        unsafe {
+            let text = format!(
+                "The Microsoft Edge WebView2 Runtime could not be loaded.\n\
+                 Install it from https://developer.microsoft.com/microsoft-edge/webview2/\n\n{}",
+                e
+            );
+            let pw = wstr(&text);
+            set_wstr(pw, &text);
+            WindowsAndMessaging::MessageBoxW(None, pw, w!("Yozora"), WindowsAndMessaging::MB_OK);
+            free_wstr(pw);
+        }
+        return;
+    }
+
     if let Err(e) = run() {
         unsafe {
             let text = format!("Yozora could not start:\n{}", e.0);
@@ -343,6 +360,25 @@ fn main() {
             );
             free_wstr(pw);
         }
+    }
+}
+
+/// C# Program.cs try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }.
+/// webview2-com only re-exports the COM interfaces, so this goes through its
+/// transitive webview2-com-sys binding (static link against WebView2Loader).
+fn check_webview2_runtime() -> Result<(), String> {
+    use webview2_com_sys::Microsoft::Web::WebView2::Win32::*;
+    unsafe {
+        let mut version: windows::core::PWSTR = windows::core::PWSTR(std::ptr::null_mut());
+        GetAvailableCoreWebView2BrowserVersionString(
+            Option::<&windows::core::PCWSTR>::None,
+            &mut version,
+        )
+        .map_err(|e| e.to_string())?;
+        if !version.0.is_null() {
+            free_wstr(version);
+        }
+        Ok(())
     }
 }
 
