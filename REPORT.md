@@ -103,3 +103,14 @@ grows with BLOCK lines. Release builds must produce no log file.
 **Firefox detection caveat:** `find()` scans `%APPDATA%\Mozilla\Firefox\Profiles\<profile>\places.sqlite` and reads `prefs.js` — unchanged layout/names as of current Firefox, and prefs.js user_pref lines are a stable format. Verified only against the synthetic fixture; could not be verified against a real installed Firefox profile without browsing/installing one.
 
 **Test steps:** debug build → panel → Import: list a Brave/Chrome/Edge profile; tick all four boxes and import; toast ends with "Search engine: … Homepage: …"; `settings.json` under the profile shows `engine`/`homepage`. Untick the engine box → engine unchanged. Home button opens the imported homepage; clear the Homepage field in Settings → Home shows the built-in pane again.
+
+## Task 8 — Accent color presets ✅ built, not tested in app
+**Feature:** 8 preset accent colors + custom picker in Settings > Appearance. C# only had the single color picker (regex-validated `accent` in Commands.cs), so the presets are new beyond C#.
+
+**Changes (UI only — backend unchanged, `set("accent", …)` already validates via `is_hex_color`):**
+- **rs/app/ui/app.js**: new `ACCENTS` constant next to `WALLS` — 8 swatches: Periwinkle `#9db4ff` (default), Sky `#7dd3fc`, Teal `#5eead4`, Mint `#34d399`, Amber `#fbbf24`, Rose `#fb7185`, Orchid `#c084fc`, Ice `#e2e8f0`. Appearance panel gains a `.accents` row above the accent setting: clicking a swatch sends `set('accent', hex)`; the active one is highlighted; a rainbow-gradient "Custom" swatch (active when the current accent matches no preset) opens the existing color input.
+- **rs/app/ui/app.css**: `.accents` flex row, 26 px round swatches, `.on` highlight, conic-gradient custom swatch.
+- **rs/app/ui/common.js**: DE translations for the 8 names + 'Custom' → 'Eigene Farbe'.
+- Push state already propagates `settings.accent` to `--accent` in app.js and bar.js.
+
+**Test steps:** debug build → Settings → Appearance: 8 swatches under the wallpaper grid; click Sky → Go button/site tiles/search focus turn sky blue everywhere (tab bar too); reload keeps it. Pick a custom color with the picker → Custom swatch lights up, presets unlight. Switch to German → swatch tooltips show the German names.
