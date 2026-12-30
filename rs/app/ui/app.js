@@ -1,5 +1,8 @@
 'use strict';
 const WALLS = [['starfall', 'Starfall hill'], ['sakura', 'Sakura evening'], ['rain', 'Rainy window'], ['sea', 'Summer sea']];
+// Night task 8: accent presets; the last swatch is the custom color picker.
+const ACCENTS = [['#9db4ff', 'Periwinkle'], ['#7dd3fc', 'Sky'], ['#5eead4', 'Teal'], ['#34d399', 'Mint'],
+  ['#fbbf24', 'Amber'], ['#fb7185', 'Rose'], ['#c084fc', 'Orchid'], ['#e2e8f0', 'Ice']];
 let data = null, lastView = '', filter = '';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wall = new Wallpaper($('#sky'));
@@ -156,8 +159,20 @@ const PANELS = {
     const walls = el('div', { className: 'walls' },
       ...WALLS.map(([id, label]) => tile(id, label, el('img', { src: thumb(id), alt: '' }), () => send('set', 'wallpaper', id))),
       tile('custom', 'Your own image or video…', el('i', {}, icon('plus')), () => send('pickWallpaper')));
+    const accentHex = (s.accent || '').toLowerCase();
+    const swatch = (hex, label) => {
+      const b = el('button', { type: 'button', title: label, 'aria-label': label, className: accentHex === hex ? 'on' : '' });
+      b.style.background = hex;
+      b.onclick = () => send('set', 'accent', hex);
+      return b;
+    };
     const color = el('input', { type: 'color', value: s.accent });
     color.onchange = () => send('set', 'accent', color.value);
+    const isPreset = ACCENTS.some(([hex]) => hex === accentHex);
+    const custom = el('button', { type: 'button', title: tr('Custom'), 'aria-label': tr('Custom'), className: isPreset ? '' : 'on' });
+    custom.onclick = () => color.click();
+    const accents = el('div', { className: 'accents' },
+      ...ACCENTS.map(([hex, label]) => swatch(hex, tr(label))), custom);
     const name = el('input', { type: 'text', value: s.name || '', maxLength: 30 });
     name.onchange = () => send('set', 'name', name.value);
     const hp = el('input', { type: 'text', value: s.homepage || '', maxLength: 2048, placeholder: tr('https://…') });
@@ -165,7 +180,7 @@ const PANELS = {
     const update = button(data.updating ? 'Updating…' : 'Update filter lists', () => send('updateFilters'));
     update.disabled = data.updating;
     const head = t => el('h2', { textContent: tr(t) });
-    return [head('Appearance'), walls, check('motion', 'Animation', s.motion), setting('accent', 'Accent color', color),
+    return [head('Appearance'), walls, check('motion', 'Animation', s.motion), accents, setting('accent', 'Accent color', color),
       setting('name', 'Your name', name), choice('lang', 'Language', s.lang, [['en', 'English'], ['de', 'Deutsch']]),
       head('Privacy'), check('adblock', 'Ad and tracker blocker', s.adblock),
       el('small', { textContent: data.rules.toLocaleString(lang) + ' ' + tr('filter rules loaded') }), update,

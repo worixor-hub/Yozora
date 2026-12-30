@@ -13,6 +13,7 @@ const DE = {
  'Save open tabs':'Offene Tabs speichern','Open':'Öffnen','Name':'Name','Address':'Adresse','Add':'Hinzufügen','Add shortcut':'Verknüpfung hinzufügen',
  'Wallpaper':'Hintergrundbild','Starfall hill':'Sternschnuppenhügel','Sakura evening':'Kirschblütenabend','Rainy window':'Regenfenster','Summer sea':'Sommermeer',
  'Your own image or video…':'Eigenes Bild oder Video…','Animation':'Animation','Accent color':'Akzentfarbe','Language':'Sprache',
+'Custom':'Eigene Farbe','Periwinkle':'Lavendel','Sky':'Himmel','Teal':'Türkis','Mint':'Minze','Amber':'Bernstein','Rose':'Rose','Orchid':'Orchidee','Ice':'Eis',
  'Search engine':'Suchmaschine','HTTPS only':'Nur HTTPS','Save history':'Verlauf speichern','Restore tabs on start':'Tabs beim Start wiederherstellen',
  'Remember closed tabs':'Geschlossene Tabs merken','Automatic mini player':'Mini-Player automatisch','Start with Windows':'Mit Windows starten',
  'Delete browsing data…':'Browserdaten löschen…','Private tab':'Privater Tab',

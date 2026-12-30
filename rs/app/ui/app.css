@@ -49,6 +49,10 @@ small{opacity:.65}
 .walls button.on{border-color:var(--accent)}
 .walls img,.walls i{width:100%;aspect-ratio:16/9;border-radius:8px;object-fit:cover}
 .walls i{display:flex;align-items:center;justify-content:center;background:#ffffff0c}
+.accents{display:flex;gap:9px;flex-wrap:wrap;margin:4px 0 10px}
+.accents button{width:26px;height:26px;border-radius:50%;border:2px solid #ffffff26;padding:0;cursor:pointer;flex:none}
+.accents button.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent)}
+.accents button:last-child{background:conic-gradient(#f43f5e,#fbbf24,#34d399,#7dd3fc,#c084fc,#f43f5e)}
 input[type=checkbox]{appearance:none;width:40px;height:22px;border-radius:11px;background:#ffffff28;position:relative;cursor:pointer;flex:none;transition:background .15s}
 input[type=checkbox]::after{content:"";position:absolute;width:16px;height:16px;top:3px;left:3px;border-radius:50%;background:#fff;transition:left .15s}
 input[type=checkbox]:checked{background:var(--accent)}
