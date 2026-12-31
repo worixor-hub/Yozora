@@ -1550,6 +1550,35 @@ pub fn on_run_import(ptr: *mut App, name: String, what: String) {
 /// C# Protection.cs UpdateFilters — only runs when the settings button is pressed.
 /// Downloads each list to <profile>/Filters/<name>.new with a 60 s cap, validates it
 /// (first line starts with "[Adblock", size >= 20000), moves it into place, reloads.
+/// Real search-engine autocomplete: DuckDuckGo JSON first, Google suggest
+/// fallback. Returns plain suggestion strings (empty on any failure).
+pub fn fetch_suggestions(q: &str) -> Vec<String> {
+    let enc = q.replace(' ', "+");
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(3))
+        .build();
+    if let Ok(resp) = agent.get(&format!("https://duckduckgo.com/ac/?q={enc}")).call() {
+        if let Ok(v) = resp.into_string() {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&v) {
+                if let Some(arr) = parsed.as_array() {
+                    let out: Vec<String> = arr.iter().filter_map(|e| e.get("phrase").and_then(|p| p.as_str())).map(|s| s.to_string()).collect();
+                    if !out.is_empty() { return out; }
+                }
+            }
+        }
+    }
+    if let Ok(resp) = agent.get(&format!("https://suggestqueries.google.com/ac?q={enc}&client=firefox&json=1")).call() {
+        if let Ok(v) = resp.into_string() {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&v) {
+                if let Some(list) = parsed.as_array().and_then(|a| a.get(1)).and_then(|s| s.as_array()) {
+                    return list.iter().filter_map(|e| e.as_str()).map(|s| s.to_string()).collect();
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
 pub fn on_update_filters(ptr: *mut App) {
     unsafe {
         if (*ptr).updating {

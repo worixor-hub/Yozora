@@ -199,9 +199,9 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
                     }
                     if items.len() >= 6 { break; }
                 }
-                for suffix in ["home", "official", "wiki", "studio"] {
-                    let v = format!("{} {}", a.trim(), suffix);
-                    if seen.insert(v.clone()) { items.push((v.clone(), v)); }
+                for s in crate::fetch_suggestions(a.trim()) {
+                    if seen.insert(s.clone()) { items.push((s.clone(), s)); }
+                    if items.len() >= 10 { break; }
                 }
             }
             app.suggest_items = items;
