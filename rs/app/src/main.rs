@@ -733,6 +733,14 @@ pub fn layout(ptr: *mut App) {
                     right: rc.right,
                     bottom: bar_h,
                 });
+                // Transparent while the dropdown floats over the page, so the
+                // screen stays visible on both sides of the card; opaque otherwise.
+                if let Ok(c2) = b.controller.cast::<ICoreWebView2Controller2>() {
+                    let _ = c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                        A: if extra > 0 { 0 } else { 255 },
+                        R: 14, G: 16, B: 32,
+                    });
+                }
             }
         }
         let page_y = if app.full_screen { 0 } else { base_h };

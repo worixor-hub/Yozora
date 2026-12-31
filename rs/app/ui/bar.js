@@ -39,6 +39,7 @@ function render() {
     sg.replaceChildren(...s.suggest.map(it => { const row = el('button', { className: 'sg' }, el('span', { textContent: it.label })); row.onclick = () => { typed = false; hideSuggest(); address.blur(); send('go', it.value); }; return row; }));
     sg.hidden = false;
   } else sg.hidden = true;
+  document.body.classList.toggle('suggesting', !sg.hidden);
   if (sg.hidden !== suggestShown) { suggestShown = sg.hidden; send('suggestLayout'); }
   $('#progress').classList.toggle('on', !!s.loading);
   $('#tabs').replaceChildren(...tabs, add);
