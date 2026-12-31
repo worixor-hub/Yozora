@@ -89,6 +89,8 @@ bridge && bridge.addEventListener('message', e => {
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('text/uri-list')) e.preventDefault(); });
 document.addEventListener('drop', e => {
   const uri = e.dataTransfer?.getData('text/uri-list')?.split(/\r?\n/).find(u => u.startsWith('file:'));
+  const entryPath = e.dataTransfer?.items?.[0]?.webkitGetAsEntry?.()?.fullPath;
   if (uri) { e.preventDefault(); send('open', uri.trim()); }
+  else if (entryPath) { e.preventDefault(); send('open', 'file://' + encodeURIComponent(entryPath)); }
 });
 send('ready');

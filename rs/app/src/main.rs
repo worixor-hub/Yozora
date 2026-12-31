@@ -958,7 +958,9 @@ fn create_controller(
             });
         }
         if let Ok(c4) = controller.cast::<ICoreWebView2Controller4>() {
-            let _ = c4.SetAllowExternalDrop(false);
+            // Allow dropping files onto the bar/home views so JS can open
+            // them as file:// links (see the drop handlers in bar.js/app.js).
+            let _ = c4.SetAllowExternalDrop(true);
         }
         controller.SetIsVisible(true)?;
     }
