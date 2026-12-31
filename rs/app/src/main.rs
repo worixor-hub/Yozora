@@ -211,6 +211,57 @@ pub const RUN_KEY: &[u16] = &[
     0x0000,
 ];
 
+/// Window/taskbar icon: logo.ico from the ui folder, else next to the exe.
+/// (Night task 10: original night-sky logo, drawn in rs/app/ui/logo.svg and
+/// rasterized by rs/app/assets/make_logo.js into a multi-size .ico.)
+fn set_window_icon(hwnd: HWND, ui_folder: &PathBuf, exe_dir: &PathBuf) {
+    let mut hicon = None;
+    for dir in [ui_folder.clone(), exe_dir.join("ui"), exe_dir.clone()] {
+        let path = dir.join("logo.ico");
+        if !path.exists() {
+            continue;
+        }
+        let wide: Vec<u16> = path
+            .display()
+            .to_string()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let img = unsafe {
+            WindowsAndMessaging::LoadImageW(
+                None,
+                windows::core::PCWSTR::from_raw(wide.as_ptr()),
+                WindowsAndMessaging::IMAGE_ICON,
+                0,
+                0,
+                WindowsAndMessaging::LR_LOADFROMFILE | WindowsAndMessaging::LR_DEFAULTSIZE,
+            )
+        };
+        if let Ok(h) = img {
+            hicon = Some(h);
+            break;
+        }
+    }
+    if let Some(h) = hicon {
+        unsafe {
+            // ICON_SMALL / ICON_BIG — same handle, LoadImageW already picked a size.
+            let _ = WindowsAndMessaging::SendMessageW(
+                hwnd,
+                WindowsAndMessaging::WM_SETICON,
+                Some(WPARAM(0)),
+                Some(LPARAM(h.0 as isize)),
+            );
+            let _ = WindowsAndMessaging::SendMessageW(
+                hwnd,
+                WindowsAndMessaging::WM_SETICON,
+                Some(WPARAM(1)),
+                Some(LPARAM(h.0 as isize)),
+            );
+            let _ = WindowsAndMessaging::DestroyIcon(WindowsAndMessaging::HICON(h.0));
+        }
+    }
+}
+
 /// C# FilterFile: <profile>/Filters/<name> if it exists, else exe_dir/filters/<name>.
 pub fn filter_file(app: &App, name: &str) -> PathBuf {
     let updated = app.store.folder.join("Filters").join(name);
@@ -459,6 +510,8 @@ fn run() -> R<()> {
             hinst,
             None,
         )?;
+
+        set_window_icon(hwnd, &ui_folder, &exe_dir);
 
         let mut dark = 1i32;
         let _ = DwmSetWindowAttribute(

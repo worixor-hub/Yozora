@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Yozora night-sky logo (original, drawn for this project). 256x256 badge:
+     deep indigo sky disc, warm crescent moon with soft glow, scattered stars,
+     one four-point sparkle star. Rasterized twin: rs/app/assets/logo.ico -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#3d4f9e"/>
+      <stop offset="0.55" stop-color="#1c2456"/>
+      <stop offset="1" stop-color="#0c1130"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.62" cy="0.375" r="0.42">
+      <stop offset="0" stop-color="#f6efd3" stop-opacity="0.28"/>
+      <stop offset="0.55" stop-color="#f6efd3" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#f6efd3" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moonShade" cx="0.38" cy="0.34" r="0.75">
+      <stop offset="0" stop-color="#fbf6e4"/>
+      <stop offset="1" stop-color="#e9dfb8"/>
+    </radialGradient>
+    <!-- crescent = moon disc minus an offset disc -->
+    <mask id="crescent">
+      <rect width="256" height="256" fill="#000"/>
+      <circle cx="158" cy="96" r="52" fill="#fff"/>
+      <circle cx="138" cy="78" r="47" fill="#000"/>
+    </mask>
+  </defs>
+
+  <!-- sky disc -->
+  <circle cx="128" cy="128" r="124" fill="url(#sky)"/>
+  <!-- moon glow (clipped to the disc) -->
+  <g clip-path="inset(0 round 50%)">
+    <circle cx="128" cy="128" r="124" fill="url(#glow)"/>
+  </g>
+
+  <!-- stars -->
+  <g fill="#e8ecff">
+    <circle cx="52"  cy="64"  r="2.6" opacity="0.90"/>
+    <circle cx="86"  cy="150" r="2.0" opacity="0.75"/>
+    <circle cx="44"  cy="178" r="3.0" opacity="0.85"/>
+    <circle cx="110" cy="196" r="2.2" opacity="0.70"/>
+    <circle cx="196" cy="180" r="2.4" opacity="0.80"/>
+    <circle cx="216" cy="120" r="1.8" opacity="0.60"/>
+    <circle cx="70"  cy="108" r="1.6" opacity="0.55"/>
+    <circle cx="160" cy="214" r="1.8" opacity="0.60"/>
+    <circle cx="98"  cy="34"  r="1.7" opacity="0.65"/>
+  </g>
+
+  <!-- four-point sparkle star, lower left -->
+  <path d="M 78 172 Q 81.5 186.5 96 190 Q 81.5 193.5 78 208 Q 74.5 193.5 60 190 Q 74.5 186.5 78 172 Z"
+        fill="#f2f5ff" opacity="0.95"/>
+
+  <!-- crescent moon -->
+  <circle cx="158" cy="96" r="52" fill="url(#moonShade)" mask="url(#crescent)"/>
+</svg>

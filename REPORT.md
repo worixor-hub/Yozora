@@ -144,6 +144,19 @@ C# mirror updated too, so both UI trees stay identical.
 
 **How I test:** Windows Settings → Accessibility → Visual effects → Animation effects **Off** → restart Yozora → wallpaper shows a static frame, buttons/panels open with no slide, no toast animation. Back On → animations return.
 
+## Task 10 — Logo ✅ committed
+
+Original night-sky logo, drawn for this project (no third-party assets):
+
+- **rs/app/ui/logo.svg** — 256×256 badge: deep indigo sky disc (gradient #3d4f9e→#1c2456→#0c1130), warm crescent moon (disc minus offset disc) with soft glow, nine scattered stars, one four-point sparkle star.
+- **rs/app/assets/make_logo.py** — stdlib-only rasterizer (same design constants) producing a multi-size Windows icon (16/24/32/48/64/128/256, 32bpp BGRA) + 256px PNG preview. No Python on this machine, so it was ported 1:1 to **make_logo.js** (Node, stdlib only) and the .ico/.png were generated with that; both scripts kept.
+- **rs/app/ui/logo.ico** — generated icon, shipped next to the UI files.
+- **main.rs `set_window_icon()`** — after `CreateWindowExW`: `LoadImageW(..., LR_LOADFROMFILE | LR_DEFAULTSIZE)` from the ui folder (fallback: exe dir), then `WM_SETICON` for ICON_SMALL + ICON_BIG, then `DestroyIcon`. Title bar and taskbar show the logo (same approach as C#'s `Icon.ExtractAssociatedIcon`, minus the exe resource).
+
+**Build:** clean build, 17 tests pass (7+8+2).
+
+**How I test:** launch Yozora → night-sky crescent icon in title bar + taskbar; hover the taskbar button → large icon is the logo.
+
 ## Task 12 — WebView2 extensions
 
 *(see next section when done)*
