@@ -230,49 +230,39 @@ pub const RUN_KEY: &[u16] = &[
 /// (Night task 10: original night-sky logo, drawn in rs/app/ui/logo.svg and
 /// rasterized by rs/app/assets/make_logo.js into a multi-size .ico.)
 fn set_window_icon(hwnd: HWND, ui_folder: &PathBuf, exe_dir: &PathBuf) {
-    let mut hicon = None;
-    for dir in [ui_folder.clone(), exe_dir.join("ui"), exe_dir.clone()] {
-        let path = dir.join("logo.ico");
-        if !path.exists() {
-            continue;
-        }
-        let wide: Vec<u16> = path
-            .display()
-            .to_string()
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+    let path = [ui_folder.clone(), exe_dir.join("ui"), exe_dir.clone()]
+        .into_iter()
+        .map(|d| d.join("logo.ico"))
+        .find(|p| p.exists());
+    let Some(path) = path else { return };
+    let wide: Vec<u16> = path
+        .display()
+        .to_string()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // Load explicit sizes (ICON_SMALL=16, ICON_BIG=32) and keep the handles:
+    // destroying them right after WM_SETICON left the title bar/taskbar blank.
+    for (wparam, size) in [(WPARAM(0), 16i32), (WPARAM(1), 32i32)] {
         let img = unsafe {
             WindowsAndMessaging::LoadImageW(
                 None,
                 windows::core::PCWSTR::from_raw(wide.as_ptr()),
                 WindowsAndMessaging::IMAGE_ICON,
-                0,
-                0,
-                WindowsAndMessaging::LR_LOADFROMFILE | WindowsAndMessaging::LR_DEFAULTSIZE,
+                size,
+                size,
+                WindowsAndMessaging::LR_LOADFROMFILE,
             )
         };
         if let Ok(h) = img {
-            hicon = Some(h);
-            break;
-        }
-    }
-    if let Some(h) = hicon {
-        unsafe {
-            // ICON_SMALL / ICON_BIG — same handle, LoadImageW already picked a size.
-            let _ = WindowsAndMessaging::SendMessageW(
-                hwnd,
-                WindowsAndMessaging::WM_SETICON,
-                Some(WPARAM(0)),
-                Some(LPARAM(h.0 as isize)),
-            );
-            let _ = WindowsAndMessaging::SendMessageW(
-                hwnd,
-                WindowsAndMessaging::WM_SETICON,
-                Some(WPARAM(1)),
-                Some(LPARAM(h.0 as isize)),
-            );
-            let _ = WindowsAndMessaging::DestroyIcon(WindowsAndMessaging::HICON(h.0));
+            unsafe {
+                let _ = WindowsAndMessaging::SendMessageW(
+                    hwnd,
+                    WindowsAndMessaging::WM_SETICON,
+                    Some(wparam),
+                    Some(LPARAM(h.0 as isize)),
+                );
+            }
         }
     }
 }
