@@ -2,6 +2,7 @@
 const address = $('#address');
 for (const [id, name] of [['back','back'],['forward','forward'],['home','home'],['mini','mini'],['menu','menu']]) $('#' + id).append(icon(name));
 let state = null, typed = false, dragged = null, toastTimer = 0, hintKey = '', seenTabs = new Set();
+function closeTab(el, id) { if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => send('close', id), 150); } else send('close', id); }
 function render() {
   const s = state;
   lang = s.lang; translate();
@@ -18,13 +19,13 @@ function render() {
     else if (t.pinned) mark = icon('pin');
     else mark = el('span', { className: 'dot' });
     const x = el('button', { className: 'x', title: tr('Close') }, icon('close'));
-    x.onclick = e => { e.stopPropagation(); send('close', t.id); };
+    x.onclick = e => { e.stopPropagation(); closeTab(n, t.id); };
     const isNew = !seenTabs.has(t.id);
     if (isNew) seenTabs.add(t.id);
     const n = el('div', { className: 'tab' + (t.id === s.active ? ' on' : '') + (t.pinned ? ' pinned' : '') + (isNew ? ' enter' : ''), title: name, draggable: true }, 
       mark, el('span', { className: 'name', textContent: name }), x);
     n.onclick = () => send('select', t.id);
-    n.onauxclick = e => { if (e.button === 1) send('close', t.id); };
+    n.onauxclick = e => { if (e.button === 1) closeTab(n, t.id); };
     n.oncontextmenu = e => { e.preventDefault(); send('tabmenu', t.id); };
     n.ondragstart = e => { dragged = t.id; e.dataTransfer.setData('text/plain', ''); };
     n.ondragover = e => e.preventDefault();
@@ -33,6 +34,7 @@ function render() {
   });
   const add = el('button', { id: 'add', title: tr('New tab') + ' (Ctrl+T)' }, icon('plus'));
   add.onclick = () => send('newtab');
+  $('#progress').classList.toggle('on', !!s.loading);
   $('#tabs').replaceChildren(...tabs, add);
   if (!typed || document.activeElement !== address) { address.value = s.url; typed = false; }
   const key = JSON.stringify(s.suggestions.map(l => l.url));

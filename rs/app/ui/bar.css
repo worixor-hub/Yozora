@@ -10,7 +10,13 @@ button:hover{background:#ffffff18}button:disabled{opacity:.3;cursor:default;back
 .tab:hover{background:#ffffff14;transform:translateY(-1px)}
 .tab.enter{animation:tabIn .18s ease-out}
 @keyframes tabIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion: reduce){.tab,.tab.enter{animation:none!important;transition:none!important;transform:none!important}}
+.tab.closing{animation:tabOut .15s ease-in forwards}
+@keyframes tabOut{to{opacity:0;transform:translateX(6px)}}
+#progress{height:2px;background:transparent;overflow:hidden}
+#progress i{display:block;height:100%;width:0;background:var(--accent);transition:none}
+#progress.on i{animation:progSlide 1.1s ease-in-out infinite}
+@keyframes progSlide{0%{width:0;margin-left:0}55%{width:65%;margin-left:0}100%{width:65%;margin-left:35%}}
+@media (prefers-reduced-motion: reduce){.tab,.tab.enter,.tab.closing,#progress i{animation:none!important;transition:none!important;transform:none!important}}
 .tab.on{background:linear-gradient(#ffffff2b,#ffffff1a);box-shadow:inset 0 0 0 1px #ffffff1f}
 .tab.pinned{flex:0 0 44px}.tab.pinned .name,.tab.pinned .x{display:none}
 .tab img{width:16px;height:16px;border-radius:4px;flex:none}

@@ -216,6 +216,7 @@ function render() {
   lang = data.settings.lang; translate();
   document.documentElement.style.setProperty('--accent', data.settings.accent);
   const home = data.view === 'home';
+  if (lastView !== data.view) { lastView = data.view; for (const el of [$('#homeView'), $('#panel')]) { el.classList.remove('fadein'); void el.offsetWidth; el.classList.add('fadein'); } }
   $('#homeView').hidden = !home;
   $('#panel').hidden = home;
   $('#pause').hidden = !home;
