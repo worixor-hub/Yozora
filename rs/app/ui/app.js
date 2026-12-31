@@ -224,11 +224,6 @@ const PANELS = {
 function render() {
   lang = data.settings.lang; translate();
   document.documentElement.style.setProperty('--accent', data.settings.accent);
-  const sg = $('#suggest');
-  if (data.suggest && data.suggest.length) {
-    sg.replaceChildren(...data.suggest.map(s => { const row = el('button', { className: 'sg' }, el('span', { textContent: s.label })); row.onclick = () => send('fill', s.value); return row; }));
-    sg.hidden = false;
-  } else sg.hidden = true;
   const home = data.view === 'home';
   if (lastView !== data.view) { lastView = data.view; for (const el of [$('#homeView'), $('#panel')]) { el.classList.remove('fadein'); void el.offsetWidth; el.classList.add('fadein'); } }
   $('#homeView').hidden = !home;

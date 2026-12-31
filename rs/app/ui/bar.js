@@ -1,7 +1,7 @@
 'use strict';
 const address = $('#address');
 for (const [id, name] of [['back','back'],['forward','forward'],['home','home'],['mini','mini'],['menu','menu']]) $('#' + id).append(icon(name));
-let state = null, typed = false, dragged = null, toastTimer = 0, suggestTimer = 0, lastActive = null, seenTabs = new Set();
+let state = null, typed = false, dragged = null, toastTimer = 0, suggestTimer = 0, lastActive = null, seenTabs = new Set(), suggestShown = false;
 function closeTab(el, id) { if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => send('close', id), 150); } else send('close', id); }
 function render() {
   const s = state;
@@ -34,6 +34,12 @@ function render() {
   });
   const add = el('button', { id: 'add', title: tr('New tab') + ' (Ctrl+T)' }, icon('plus'));
   add.onclick = () => send('newtab');
+  const sg = $('#suggest');
+  if (s.suggest && s.suggest.length) {
+    sg.replaceChildren(...s.suggest.map(it => { const row = el('button', { className: 'sg' }, el('span', { textContent: it.label })); row.onclick = () => { typed = false; hideSuggest(); address.blur(); send('go', it.value); }; return row; }));
+    sg.hidden = false;
+  } else sg.hidden = true;
+  if (sg.hidden !== suggestShown) { suggestShown = sg.hidden; send('suggestLayout'); }
   $('#progress').classList.toggle('on', !!s.loading);
   $('#tabs').replaceChildren(...tabs, add);
   if (s.active !== lastActive) { lastActive = s.active; hideSuggest(); typed = false; }

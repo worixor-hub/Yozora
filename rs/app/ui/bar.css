@@ -1,6 +1,6 @@
 :root{--accent:#9db4ff}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:90px;overflow:hidden;background:#0d0f20;color:#e8eaff;font:13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+html,body{min-height:90px;height:auto;overflow:hidden;background:#0d0f20;color:#e8eaff;font:13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
 body.private{background:#1d0f31}
 button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;transition:background .12s}
 button:hover{background:#ffffff18}button:disabled{opacity:.3;cursor:default;background:none}
@@ -40,5 +40,8 @@ button:hover{background:#ffffff18}button:disabled{opacity:.3;cursor:default;back
 #shield.on{color:var(--accent)}#shield.on .i{fill:#ffffff14}
 #shield.off{opacity:.55}
 #shield b{font-size:11px;font-weight:600}
+#suggest{position:absolute;left:8px;right:8px;top:97px;padding:6px;border-radius:14px;border:1px solid var(--accent);background:#141428ee;box-shadow:0 12px 32px #000a;z-index:5}
+#suggest .sg{display:flex;width:100%;text-align:left;padding:7px 12px;border:0;background:transparent;color:#fff;font:inherit;border-radius:10px}
+#suggest .sg:hover{background:var(--accent)}
 #toast{position:fixed;right:10px;top:49px;background:#2a2f55;padding:8px 14px;border-radius:10px;box-shadow:0 4px 14px #0008;max-width:70vw}
 [hidden]{display:none!important}

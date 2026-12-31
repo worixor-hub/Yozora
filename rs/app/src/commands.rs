@@ -92,6 +92,7 @@ pub fn push_state(app: &App) {
             "secure": t.url.starts_with("https:"),
             "web": web,
             "suggestions": suggestions,
+            "suggest": app.suggest_items.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
             "adblock": d.settings.adblock,
             "shielded": tabs::shielded(app, &t.page_host),
             "blocked": t.blocked,
@@ -226,6 +227,7 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
                         }
                         app.suggest_items = items;
                         push_app(&*ptr);
+                        push_state(&*ptr);
                     }); }
                 });
             }
@@ -234,8 +236,9 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
             app.suggest_gen += 1;
             app.suggest_query.clear();
             app.suggest_tab = None;
-            if !app.suggest_items.is_empty() { app.suggest_items.clear(); push_app(unsafe { &*ptr }); }
+            if !app.suggest_items.is_empty() { app.suggest_items.clear(); push_app(unsafe { &*ptr }); push_state(unsafe { &*ptr }); }
         }
+        "suggestLayout" => crate::layout(ptr),
         "fill" => {
             if let Some(b) = &app.bar { crate::post(&b.core, &serde_json::json!({ "t": "setAddress", "value": a })); }
         }

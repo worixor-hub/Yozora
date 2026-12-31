@@ -710,7 +710,12 @@ pub fn layout(ptr: *mut App) {
         let app = &*ptr;
         let mut rc = RECT::default();
         let _ = WindowsAndMessaging::GetClientRect(app.hwnd, &mut rc);
-        let bar_h = (BAR_HEIGHT * app.scale) as i32;
+        // Grow the bar while suggestion rows are shown so the dropdown fits
+        // below the address box instead of being clipped by the fixed height.
+        let extra = if !app.suggest_items.is_empty() && !app.full_screen {
+            (app.suggest_items.len().min(6) * 30 + 12) as i32
+        } else { 0 };
+        let bar_h = (BAR_HEIGHT * app.scale) as i32 + extra;
         let flags = WindowsAndMessaging::SWP_NOZORDER | WindowsAndMessaging::SWP_NOACTIVATE;
         if !app.full_screen {
             let _ = WindowsAndMessaging::SetWindowPos(app.bar_pane, None, 0, 0, rc.right, bar_h, flags);
