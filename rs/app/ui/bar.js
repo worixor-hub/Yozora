@@ -1,7 +1,7 @@
 'use strict';
 const address = $('#address');
 for (const [id, name] of [['back','back'],['forward','forward'],['home','home'],['mini','mini'],['menu','menu']]) $('#' + id).append(icon(name));
-let state = null, typed = false, dragged = null, toastTimer = 0, hintKey = '', seenTabs = new Set();
+let state = null, typed = false, dragged = null, toastTimer = 0, suggestTimer = 0, lastActive = null, seenTabs = new Set();
 function closeTab(el, id) { if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => send('close', id), 150); } else send('close', id); }
 function render() {
   const s = state;
@@ -36,9 +36,8 @@ function render() {
   add.onclick = () => send('newtab');
   $('#progress').classList.toggle('on', !!s.loading);
   $('#tabs').replaceChildren(...tabs, add);
+  if (s.active !== lastActive) { lastActive = s.active; hideSuggest(); typed = false; }
   if (!typed || document.activeElement !== address) { address.value = s.url; typed = false; }
-  const key = JSON.stringify(s.suggestions.map(l => l.url));
-  if (key !== hintKey) { hintKey = key; showSuggest(); }
   $('#back').disabled = !s.canBack;
   $('#forward').disabled = !s.canForward;
   $('#reload').disabled = !s.web;
@@ -55,8 +54,11 @@ function render() {
   const mark = s.isPrivate ? 'moon' : !s.web ? 'spark' : s.secure ? 'lock' : 'warn';
   $('#badge').replaceChildren(icon(mark), ...(s.isPrivate ? [tr('Private')] : []));
 }
-function showSuggest() { if (address.value.trim()) send('suggestOpen', address.value); else hideSuggest(); }
-function hideSuggest() { send('suggestClose'); }
+function showSuggest() {
+  clearTimeout(suggestTimer);
+  suggestTimer = setTimeout(() => { if (address.value.trim()) send('suggestOpen', address.value); else hideSuggest(); }, 150);
+}
+function hideSuggest() { clearTimeout(suggestTimer); send('suggestClose'); }
 address.oninput = () => { typed = true; showSuggest(); };
 address.addEventListener('focus', showSuggest);
 address.addEventListener('blur', () => setTimeout(hideSuggest, 150));
