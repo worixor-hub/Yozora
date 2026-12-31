@@ -9,7 +9,7 @@ const wall = new Wallpaper($('#sky'));
 $('#go').append(icon('arrow'));
 $('#leave').append(icon('close'));
 const thumbs = {};
-let importFrom = '', importBookmarks = true, importHistory = true, importEngine = true, importHome = true, extFolder = '';
+let importFrom = '', importBookmarks = true, importHistory = true, importEngine = true, importHome = true, importPasswords = true, extFolder = '';
 function thumb(id) {
   if (!thumbs[id]) {
     const c = document.createElement('canvas');
@@ -126,7 +126,7 @@ const PANELS = {
     return [box, list];
   }],
   import: ['Import from another browser', () => {
-    const note = el('p', { className: 'note', textContent: tr('Bookmarks, history, the search engine and the homepage are copied. Passwords and logins are never read.') });
+    const note = el('p', { className: 'note', textContent: tr('Bookmarks, history, the search engine and the homepage are copied. Passwords (Chromium browsers) are shown only — never saved.') });
     if (!data.sources.length) return [note, el('p', { textContent: tr('No other browser was found on this PC.') })];
     if (!data.sources.includes(importFrom)) importFrom = data.sources[0];
     const list = el('div', { className: 'sources' }, ...data.sources.map(n => {
@@ -140,14 +140,22 @@ const PANELS = {
       return setting('', label, c);
     };
     const go = button(data.importing ? 'Importing…' : 'Import', () => {
-      const what = [importBookmarks && 'bookmarks', importHistory && 'history', importEngine && 'searchengine', importHome && 'homepage'].filter(Boolean).join(',');
+      const what = [importBookmarks && 'bookmarks', importHistory && 'history', importEngine && 'searchengine', importHome && 'homepage', importPasswords && 'passwords'].filter(Boolean).join(',');
       if (what) send('import', importFrom, what);
     }, 'primary');
     go.disabled = data.importing;
+    const pwRows = (data.passwords || []).map(p => {
+      let shown = false;
+      const val = el('span', { textContent: '••••••' });
+      const reveal = button(tr('Show'), () => { shown = !shown; val.textContent = shown ? p.password : '••••••'; reveal.textContent = shown ? tr('Hide') : tr('Show'); });
+      return el('div', { className: 'row' }, el('span', { textContent: `${p.url} (${p.user})` }), val, reveal);
+    });
     return [note, list, box('Bookmarks', importBookmarks, v => importBookmarks = v), box('History', importHistory, v => importHistory = v),
       box('Search engine', importEngine, v => importEngine = v), box('Homepage', importHome, v => importHome = v),
+      box('Passwords (shown only)', importPasswords, v => importPasswords = v),
       el('small', { textContent: tr('Close the other browser first for the best result.') }), go,
-      ...(data.importResult ? [el('p', { className: 'result', textContent: data.importResult })] : [])];
+      ...(data.importResult ? [el('p', { className: 'result', textContent: data.importResult })] : []),
+      ...pwRows];
   }],
   extensions: ['Browser extensions', () => {
     const note = el('p', { className: 'note', textContent: tr('Unpacked extensions (like Bitwarden) run in normal tabs on the sites profile. Point this at the folder that contains manifest.json.') });

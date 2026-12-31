@@ -148,6 +148,7 @@ pub fn push_app(app: &App) {
             "sources": sources,
             "importing": app.importing,
             "importResult": app.import_result,
+            "passwords": app.imported_passwords.iter().map(|p| json!({"url": p.url, "user": p.user, "password": p.password})).collect::<Vec<_>>(),
             "rules": rules,
             "updating": app.updating,
             "reading": d.reading,

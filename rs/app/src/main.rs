@@ -153,6 +153,8 @@ pub struct App {
     pub updating: bool,
     pub importing: bool,
     pub import_result: String,
+    /// Decrypted imported passwords, kept in memory only (never written to disk).
+    pub imported_passwords: Vec<yozora_importer::PasswordEntry>,
     /// Commands deferred out of WebView2 event callbacks (C# BeginInvoke).
     pub queue: VecDeque<Box<dyn FnOnce()>>,
 }
@@ -607,6 +609,7 @@ fn run() -> R<()> {
             updating: false,
             importing: false,
             import_result: String::new(),
+            imported_passwords: Vec::new(),
             queue: VecDeque::new(),
         });
         let ptr = Box::into_raw(app);
@@ -1489,7 +1492,9 @@ pub fn on_run_import(ptr: *mut App, name: String, what: String) {
             let hist = what.contains("history");
             let eng = what.contains("searchengine");
             let hp = what.contains("homepage");
-            let mut r = yozora_importer::read_opts(&source, marks, hist, eng, hp);
+            let pws = what.contains("passwords");
+            let mut r = yozora_importer::read_opts(&source, marks, hist, eng, hp, pws);
+            let passwords = std::mem::take(&mut r.passwords);
             let errors = std::mem::take(&mut r.errors);
             let engine = r.engine.take();
             let homepage = r.homepage.take();
@@ -1501,6 +1506,7 @@ pub fn on_run_import(ptr: *mut App, name: String, what: String) {
                     if (*ptr).destroyed {
                         return;
                     }
+                    (*ptr).imported_passwords = passwords;
                     let (b, h) = yozora_importer::merge(&mut app.store.data, r);
                     let mut result = format!(
                         "{}: {}{} and {}{}",

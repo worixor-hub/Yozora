@@ -1,5 +1,5 @@
 //! Reads bookmarks and history from other browsers on this PC (port of Import.cs).
-//! Deliberately does NOT open their password or cookie stores.
+//! Passwords are decrypted in memory only, on request.
 //! SQLite databases are copied to a temp directory first, so a running source
 //! browser and WAL files cannot corrupt anything.
 
@@ -25,6 +25,14 @@ pub struct Source {
     pub firefox: bool,
 }
 
+/// One decrypted Chromium login. Never persisted by Yozora.
+#[derive(Clone, Debug)]
+pub struct PasswordEntry {
+    pub url: String,
+    pub user: String,
+    pub password: String,
+}
+
 #[derive(Default, Debug)]
 pub struct Imported {
     pub bookmarks: Vec<Link>,
@@ -35,6 +43,8 @@ pub struct Imported {
     pub engine: Option<String>,
     /// Night task 7: homepage URL of the source profile, http(s)/file only.
     pub homepage: Option<String>,
+    /// Decrypted Chromium passwords (in memory only).
+    pub passwords: Vec<PasswordEntry>,
 }
 
 /// Detects installed browser profiles. Read-only directory scan.
@@ -77,12 +87,12 @@ pub fn find(local: &Path, roaming: &Path) -> Vec<Source> {
 }
 
 pub fn read(s: &Source, bookmarks: bool, history: bool) -> Imported {
-    read_opts(s, bookmarks, history, false, false)
+    read_opts(s, bookmarks, history, false, false, false)
 }
 
 /// Night task 7: like read() but can also pull the source's default search
 /// engine and homepage when the flags are set.
-pub fn read_opts(s: &Source, bookmarks: bool, history: bool, engine: bool, homepage: bool) -> Imported {
+pub fn read_opts(s: &Source, bookmarks: bool, history: bool, engine: bool, homepage: bool, passwords: bool) -> Imported {
     let mut r = Imported::default();
     if !s.firefox {
         if bookmarks {
@@ -115,6 +125,10 @@ pub fn read_opts(s: &Source, bookmarks: bool, history: bool, engine: bool, homep
             if let Some(hp) = chromium_homepage(&s.folder) {
                 r.homepage = Some(hp);
             }
+        }
+        if passwords {
+            let res = chromium_passwords(&s.folder, &mut r.passwords);
+            record(&mut r, res);
         }
     } else {
         let prefs = db_prefs_text(s);
@@ -233,6 +247,68 @@ fn engine_from_name(name: &str) -> Option<String> {
     if n.contains("startpage") { return Some("startpage".into()); }
     if n.contains("google") { return Some("google".into()); }
     None
+}
+
+/// Chromium passwords: Login Data `logins` rows decrypted with the profile's
+/// DPAPI-protected master key (Local State os_crypt.encrypted_key) via AES-256-GCM.
+fn chromium_passwords(folder: &Path, out: &mut Vec<PasswordEntry>) -> BoxResult<()> {
+    let key = chromium_master_key(folder)?;
+    with_copy(&folder.join("Login Data"), |db| {
+        let mut stmt = db.prepare("SELECT origin_url, username, password_value FROM logins WHERE password_value IS NOT NULL AND length(password_value) > 0")?;
+        let rows = stmt.query_map([], |row| {
+            let url: String = row.get(0)?;
+            let user: String = row.get(1)?;
+            let blob: Vec<u8> = row.get(2)?;
+            Ok((url, user, blob))
+        })?;
+        for row in rows {
+            let (url, user, blob) = row?;
+            if let Some(pw) = decrypt_gcm(&key, &blob) {
+                out.push(PasswordEntry { url, user, password: pw });
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn chromium_master_key(folder: &Path) -> BoxResult<Vec<u8>> {
+    let local_state = folder.parent().map(|p| p.join("Local State"))
+        .ok_or(Box::new(std::io::Error::new(std::io::ErrorKind::NotFound, "no parent for Local State")) as Box<dyn std::error::Error>)?;
+    let text = fs::read_to_string(&local_state)?;
+    let v: Value = serde_json::from_str(&text)?;
+    let b64 = v["os_crypt"]["encrypted_key"].as_str()
+        .ok_or(Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, "no os_crypt.encrypted_key")) as Box<dyn std::error::Error>)?;
+    use base64::Engine;
+    let raw = base64::engine::general_purpose::STANDARD.decode(b64)?;
+    if raw.len() < 5 || &raw[..5] != b"DPAPI" {
+        return Err(Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, "encrypted_key is not DPAPI")));
+    }
+    if cfg!(windows) {
+        dpapi_decrypt(&raw[5..])
+    } else {
+        Err(Box::new(std::io::Error::new(std::io::ErrorKind::Unsupported, "password decryption is Windows-only")))
+    }
+}
+
+#[cfg(windows)]
+fn dpapi_decrypt(data: &[u8]) -> BoxResult<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut _ };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    unsafe { CryptUnprotectData(&input, None, None, None, None, 0, &mut output)?; }
+    let out = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
+    Ok(out)
+}
+
+/// v10/v11 AES-256-GCM blob: prefix(3) || nonce(12) || ciphertext || tag(16).
+fn decrypt_gcm(key: &[u8], blob: &[u8]) -> Option<String> {
+    use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm};
+    if blob.len() < 31 || (&blob[..3] != b"v10" && &blob[..3] != b"v11") { return None; }
+    let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+    let nonce = aes_gcm::aead::generic_array::GenericArray::from_slice(&blob[3..15]);
+    let pt = cipher.decrypt(&nonce, &blob[15..]).ok()?;
+    String::from_utf8(pt).ok()
 }
 
 fn record<T>(r: &mut Imported, res: BoxResult<T>) {
@@ -504,7 +580,7 @@ mod tests {
         let found = find(&root.join("local"), &root.join("roaming"));
         assert_eq!(found.len(), 2);
         for src in &found {
-            let r = read_opts(src, false, false, true, true);
+            let r = read_opts(src, false, false, true, true, false);
             assert!(r.errors.is_empty(), "no errors {}: {:?}", src.name, r.errors);
             let hp = r.homepage.as_deref().unwrap_or_else(|| panic!("homepage {}", src.name));
             assert!(hp.starts_with("https://"), "homepage scheme {}", src.name);
@@ -512,12 +588,12 @@ mod tests {
             assert!(!eng.is_empty(), "engine {}", src.name);
         }
         let chrom = found.iter().find(|s| !s.firefox).unwrap();
-        let r = read_opts(chrom, false, false, true, true);
+        let r = read_opts(chrom, false, false, true, true, false);
         assert_eq!(r.engine.as_deref(), Some("ddg"), "chromium engine (default, not keywords)");
         assert_eq!(r.homepage.as_deref(), Some("https://example.org/start"), "chromium homepage");
 
         let firefox = found.iter().find(|s| s.firefox).unwrap();
-        let r = read_opts(firefox, false, false, true, true);
+        let r = read_opts(firefox, false, false, true, true, false);
         assert_eq!(r.engine.as_deref(), Some("ddg"), "firefox engine");
         assert_eq!(r.homepage.as_deref(), Some("https://firefox.example/home"), "firefox homepage");
 
