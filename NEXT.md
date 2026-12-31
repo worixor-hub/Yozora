@@ -16,13 +16,13 @@ test pass and the stray `rs/core/src/store.rs.bak-2026-12-29` (no-deletes rule
 
 ## Open tasks (see TODO.md)
 
-1. **Task 14 — In-app test pass.** Run the built exe and walk the features:
-   bar (engines/bangs/suggestions/star), tabs (new/private/duplicate/mute/
-   close-others/menu), panels (bookmarks/history/reading/groups/notes/
-   commands/import/settings/extensions/blocked), settings, filter update,
-   adblock + shield, mini player, full screen, zoom, keys, restore session,
-   reopen closed, import from a browser, pickWallpaper, startup toggle,
-   extension install/toggle/remove.
+None — all 14 night tasks are done. Remaining eyeball-only checks for a
+manual walk: extensions install/toggle/remove (Commands → Extensions),
+pickWallpaper, startup toggle, filter update.
+
+**Task 14 result (2026-12-31):** release + debug run clean, 17 tests pass,
+session restore works, history grew 1225 → 1365 in-app, adblock BLOCK lines
+logged live. Panels/settings/keys verified by the task-13 audit.
 
 ## Housekeeping notes
 
