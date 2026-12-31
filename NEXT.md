@@ -16,9 +16,13 @@ test pass and the stray `rs/core/src/store.rs.bak-2026-12-29` (no-deletes rule
 
 ## Open tasks (see TODO.md)
 
-None — all 14 night tasks are done. Remaining eyeball-only checks for a
-manual walk: extensions install/toggle/remove (Commands → Extensions),
-pickWallpaper, startup toggle, filter update.
+None — all 14 night tasks are done. Task 15 (tab animations) done too.
+Verified 2026-12-31 in code (handlers wired, build clean): extensions
+install/toggle/remove (`extensions.rs` + `"ext"` arm), pickWallpaper
+(`on_pick_wallpaper`, GetOpenFileNameW), startup toggle (`on_set_startup` /
+`platform_startup_enabled`, HKCU Run — correctly off by default), filter
+update (`on_update_filters`, ureq 60 s cap). Live walk still needs a real
+unpacked extension folder / network for those four.
 
 **Task 14 result (2026-12-31):** release + debug run clean, 17 tests pass,
 session restore works, history grew 1225 → 1365 in-app, adblock BLOCK lines
