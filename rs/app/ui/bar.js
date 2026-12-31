@@ -85,4 +85,10 @@ bridge && bridge.addEventListener('message', e => {
     clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 3500);
   }
 });
+// Dropping a file (PNG, PDF, ...) onto the bar opens it as a link.
+document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('text/uri-list')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  const uri = e.dataTransfer?.getData('text/uri-list')?.split(/\r?\n/).find(u => u.startsWith('file:'));
+  if (uri) { e.preventDefault(); send('open', uri.trim()); }
+});
 send('ready');

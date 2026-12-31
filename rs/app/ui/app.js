@@ -275,4 +275,10 @@ $('#leave').onclick = () => send('leave');
 $('#pause').onclick = () => send('set', 'motion', !data.settings.motion);
 setInterval(() => data && tick(), 5000);
 bridge && bridge.addEventListener('message', e => { if (e.data.t === 'data') { data = e.data; render(); } });
+// Dropping a file onto the home view opens it as a link.
+document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('text/uri-list')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  const uri = e.dataTransfer?.getData('text/uri-list')?.split(/\r?\n/).find(u => u.startsWith('file:'));
+  if (uri) { e.preventDefault(); send('open', uri.trim()); }
+});
 send('ready');

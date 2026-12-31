@@ -27,7 +27,7 @@ fn bangs() -> &'static [(&'static str, &'static str)] {
 fn scheme_blacklist() -> &'static regex::Regex {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        regex::RegexBuilder::new(r"^(javascript|data|file|vbscript|about|edge|chrome):")
+        regex::RegexBuilder::new(r"^(javascript|data|vbscript|about|edge|chrome):")
             .case_insensitive(true)
             .build()
             .unwrap()
@@ -87,6 +87,12 @@ pub fn resolve(input: &str, engine: &str) -> Option<String> {
         }
     }
 
+    // Local files (Brave-style): a Windows path or file:// URL opens as a
+    // file link instead of being searched.
+    if let Some(u) = local_file_url(s) {
+        return allowed(&u).then(|| absolute(&u));
+    }
+
     if scheme_blacklist().is_match(s) {
         return None;
     }
@@ -110,6 +116,37 @@ pub fn resolve(input: &str, engine: &str) -> Option<String> {
     Some(format!("{}{}", prefix, escape_data(s)))
 }
 
+/// Convert a Windows path (`C:\\x.png`, `C:/x.png`, UNC) or an existing
+/// `file://` URL into a normalized `file:///` URL. Returns None for anything
+/// that is not a local file reference.
+fn local_file_url(s: &str) -> Option<String> {
+    if s.len() >= 7 && s[..7].eq_ignore_ascii_case("file://") {
+        let u = Url::parse(s).ok()?;
+        if u.scheme() != "file" || !u.path().starts_with('/') {
+            return None;
+        }
+        return Some(u.as_str().to_string());
+    }
+    let is_drive = s.len() >= 3 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':' && (s.as_bytes()[2] == b'\\' || s.as_bytes()[2] == b'/');
+    if !is_drive && !s.starts_with("\\\\") {
+        return None;
+    }
+    let mut out = String::from("file:///");
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push('/'),
+            c if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | ':' | '/') => out.push(c),
+            c => {
+                let mut buf = [0; 4];
+                for b in c.encode_utf8(&mut buf).as_bytes() {
+                    out.push_str(&format!("%{b:02X}"));
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
 fn absolute(url: &str) -> String {
     // Normalize like Uri.AbsoluteUri (keeps trailing slash on bare hosts).
     Url::parse(url).map(|u| u.as_str().to_string()).unwrap_or_else(|_| url.to_string())
@@ -118,6 +155,11 @@ fn absolute(url: &str) -> String {
 /// What a website tab is allowed to load as a top-level page.
 pub fn allowed(url: &str) -> bool {
     let Ok(u) = Url::parse(url) else { return false };
+    if u.scheme() == "file" {
+        // Local file links only: absolute path, no internal hosts.
+        let host = u.host_str().unwrap_or("").to_lowercase();
+        return u.path().starts_with('/') && host != INTERNAL_HOST && !host.ends_with(&format!(".{}", INTERNAL_HOST));
+    }
     if u.scheme() != "http" && u.scheme() != "https" {
         return false;
     }
@@ -182,7 +224,6 @@ mod tests {
     fn resolve_blocked() {
         for bad in [
             "javascript:alert(1)",
-            "file:///C:/x",
             "data:text/html,x",
             "https://user:pw@example.com",
             "https://yozora.invalid/app.html",
@@ -192,6 +233,15 @@ mod tests {
         ] {
             assert_eq!(resolve(bad, "ddg"), None, "blocked {:?}", bad);
         }
+    }
+
+    #[test]
+    fn local_files() {
+        assert_eq!(resolve("C:\\Users\\me\\pic.png", "ddg").unwrap(), "file:///C:/Users/me/pic.png");
+        assert_eq!(resolve("C:/Users/me/my pic.png", "ddg").unwrap(), "file:///C:/Users/me/my%20pic.png");
+        assert_eq!(resolve("file:///C:/x.png", "ddg").unwrap(), "file:///C:/x.png");
+        assert!(allowed("file:///C:/x.png"));
+        assert!(!allowed("file://yozora.invalid/x.png"));
     }
 
     #[test]
