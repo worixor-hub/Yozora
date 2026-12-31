@@ -254,7 +254,11 @@ fn engine_from_name(name: &str) -> Option<String> {
 fn chromium_passwords(folder: &Path, out: &mut Vec<PasswordEntry>) -> BoxResult<()> {
     let key = chromium_master_key(folder)?;
     with_copy(&folder.join("Login Data"), |db| {
-        let mut stmt = db.prepare("SELECT origin_url, username, password_value FROM logins WHERE password_value IS NOT NULL AND length(password_value) > 0")?;
+        // Newer Chromium schemas renamed `username` to `username_element`; probe first.
+        let mut col_stmt = db.prepare("SELECT name FROM pragma_table_info('logins') WHERE name IN ('username', 'username_element')")?;
+        let cols: Vec<String> = col_stmt.query_map([], |r| r.get(0))?.collect::<Result<Vec<_>, _>>()?;
+        let user_col = if cols.iter().any(|c| c == "username_element") { "username_element" } else { "username" };
+        let mut stmt = db.prepare(&format!("SELECT origin_url, {user_col}, password_value FROM logins WHERE password_value IS NOT NULL AND length(password_value) > 0"))?;
         let rows = stmt.query_map([], |row| {
             let url: String = row.get(0)?;
             let user: String = row.get(1)?;
