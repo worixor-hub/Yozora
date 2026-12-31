@@ -146,6 +146,7 @@ pub struct App {
     pub app_ready: bool,
     pub destroyed: bool,
     pub full_screen: bool,
+    pub suggest_open: bool,
     pub old_placement: Option<WINDOWPLACEMENT>,
     pub old_style: u32,
     pub blocker: Option<Arc<Blocker>>,
@@ -599,6 +600,7 @@ fn run() -> R<()> {
             app_ready: false,
             destroyed: false,
             full_screen: false,
+            suggest_open: false,
             old_placement: None,
             old_style: 0,
             blocker: None,
@@ -698,7 +700,8 @@ pub fn layout(ptr: *mut App) {
         let app = &*ptr;
         let mut rc = RECT::default();
         let _ = WindowsAndMessaging::GetClientRect(app.hwnd, &mut rc);
-        let bar_h = (BAR_HEIGHT * app.scale) as i32;
+        let mut bar_h = (BAR_HEIGHT * app.scale) as i32;
+        if app.suggest_open { bar_h += (180.0 * app.scale) as i32; }
         let flags = WindowsAndMessaging::SWP_NOZORDER | WindowsAndMessaging::SWP_NOACTIVATE;
         if !app.full_screen {
             let _ = WindowsAndMessaging::SetWindowPos(app.bar_pane, None, 0, 0, rc.right, bar_h, flags);

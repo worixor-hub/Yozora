@@ -187,6 +187,8 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
             tabs::open_url(ptr, resolved, b == "new", active_private);
         }
         "open" => tabs::open_url(ptr, Some(a), b == "new", active_private),
+        "suggestOpen" => { if !app.suggest_open { app.suggest_open = true; crate::layout(ptr); } }
+        "suggestClose" => { if app.suggest_open { app.suggest_open = false; crate::layout(ptr); } }
         "newtab" => tabs::new_tab(ptr, false),
         "private" => tabs::new_tab(ptr, true),
         "select" => {
