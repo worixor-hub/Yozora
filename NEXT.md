@@ -1,21 +1,26 @@
 # NEXT.md — where the night shift left off
 
-Last finished: **Task 10 (Logo)** — committed on `night`. SVG + multi-size .ico,
-window icon wired via WM_SETICON. Build clean, 17 tests pass, not tested in app.
+Last finished: **Task 12 (Extension support)** — committed on `night` (2f1146c).
+`rs/app/src/extensions.rs` + hidden sites profile + `ext` command + Extensions
+panel. Build clean (zero warnings), all tests pass, not tested in app.
 
 ## Open tasks (see TODO.md)
 
-1. **Task 12 — Extension support.** WebView2 extensions so Bitwarden can be
-   installed. Plan: check how the C# original / webview2-com exposes extension
-   hosting (CoreWebView2 environment options don't cover extensions yet — the
-   Win32 `CreateWebView`/`AddWebResourceDefinition`... actually extensions need
-   `ICoreWebView2Environment` + the extension API surface; research what
-   webview2-com 0.37 exposes before designing).
-2. **Task 13 — Feature parity audit.** Walk every C# feature in `source/src`
+1. **Task 13 — Feature parity audit.** Walk every C# feature in `source/src`
    and confirm the Rust port implements it; list what's missing.
 
 ## Housekeeping notes
 
+- Extensions panel test: Commands → Extensions (or Settings → Browser
+  extensions), point at a folder containing `manifest.json` (unpacked, e.g.
+  Bitwarden), Install; toggle/Remove per row. The panel lazily creates the
+  hidden `sites` controller (`extensions::ensure_controller`), so the first
+  open is the only moment `App.env` must be set.
+- webview2-com-macros gotcha (cost an hour): the `#[completed_callback]`
+  factory is `Box<dyn FnOnce(...)>` = `'static`, so captured handles must be
+  owned (pass `ICoreWebView2Profile7` by value, clone for `find`); the
+  completed callback can't borrow a local — use `Rc<RefCell<…>>`, clone into
+  the callback, `Rc::try_unwrap(...).into_inner()` afterwards.
 - Regenerate the logo with `node rs/app/assets/make_logo.js` (no Python here;
   `make_logo.py` kept as the reference implementation).
 - `rs/app/ui/logo.ico` is the runtime icon source; `set_window_icon()` in
