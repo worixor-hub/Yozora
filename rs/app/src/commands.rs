@@ -363,6 +363,7 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
         "set" => set_setting(ptr, &a, &b),
         "clearData" => clear_data(ptr),
         "pickWallpaper" => crate::on_pick_wallpaper(ptr),
+        "importPasswordsFile" => crate::on_pick_password_file(ptr),
         "import" => crate::on_run_import(ptr, a, b),
         "shield" => tabs::toggle_shield(ptr),
         "updateFilters" => crate::on_update_filters(ptr),

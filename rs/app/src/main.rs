@@ -1378,6 +1378,60 @@ pub fn on_main_menu(ptr: *mut App) {
 
 /// C# Commands.cs PickWallpaper: file dialog -> copy into <profile>/Wallpapers as
 /// custom-<now><ext>, delete older custom-* files, set wallpaper="custom", save+push.
+/// Pick a password-export CSV (Chrome/Brave format), parse it, keep entries
+/// in memory only — same policy as the browser import.
+pub fn on_pick_password_file(ptr: *mut App) {
+    use windows::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OPENFILENAMEW,
+    };
+    unsafe {
+        let filter: Vec<u16> = "Password CSV\0*.csv\0\0".encode_utf16().collect();
+        let mut file_buf = [0u16; 32768];
+        let mut ofn = OPENFILENAMEW {
+            lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: (*ptr).hwnd,
+            hInstance: HINSTANCE::default(),
+            lpstrFilter: windows::core::PCWSTR(filter.as_ptr()),
+            lpstrCustomFilter: windows::core::PWSTR::null(),
+            nMaxCustFilter: 0,
+            nFilterIndex: 1,
+            lpstrFile: windows::core::PWSTR(file_buf.as_mut_ptr()),
+            nMaxFile: file_buf.len() as u32,
+            lpstrFileTitle: windows::core::PWSTR::null(),
+            nMaxFileTitle: 0,
+            lpstrInitialDir: windows::core::PCWSTR::null(),
+            lpstrTitle: windows::core::PCWSTR::null(),
+            Flags: OFN_EXPLORER | OFN_HIDEREADONLY | OFN_FILEMUSTEXIST,
+            nFileOffset: 0,
+            nFileExtension: 0,
+            lpstrDefExt: windows::core::PCWSTR::null(),
+            lCustData: LPARAM::default(),
+            lpfnHook: None,
+            lpTemplateName: windows::core::PCWSTR::null(),
+            pvReserved: std::ptr::null_mut(),
+            dwReserved: 0,
+            FlagsEx: Default::default(),
+        };
+        if !GetOpenFileNameW(&mut ofn).as_bool() { return; }
+        let end = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+        let picked = String::from_utf16_lossy(&file_buf[..end]);
+        if picked.is_empty() { return; }
+        match std::fs::read_to_string(&picked) {
+            Ok(text) => {
+                let entries = yozora_importer::parse_password_csv(&text);
+                (*ptr).imported_passwords = entries;
+                (*ptr).import_result = format!(
+                    "{} {}",
+                    (*ptr).imported_passwords.len(),
+                    loc(&*ptr, "passwords read from file (shown only, never saved).", "Passwörter aus Datei gelesen (nur angezeigt, nie gespeichert)."),
+                );
+                commands::push_app(&*ptr);
+            }
+            Err(e) => toast(&*ptr, &e.to_string()),
+        }
+    }
+}
+
 pub fn on_pick_wallpaper(ptr: *mut App) {
     use windows::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OPENFILENAMEW,

@@ -315,6 +315,38 @@ fn decrypt_gcm(key: &[u8], blob: &[u8]) -> Option<String> {
     String::from_utf8(pt).ok()
 }
 
+/// Parse a Chromium password export CSV (header: name,url,username,password).
+/// Tolerates quoted fields and rows without a header. Returns entries in order.
+pub fn parse_password_csv(text: &str) -> Vec<PasswordEntry> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() { continue; }
+        let fields = split_csv_line(line);
+        if fields.len() < 4 { continue; }
+        // Header row: skip when the url field is literally "url".
+        if fields[1].eq_ignore_ascii_case("url") && fields[2].eq_ignore_ascii_case("username") { continue; }
+        out.push(PasswordEntry { url: fields[1].clone(), user: fields[2].clone(), password: fields[3].clone() });
+    }
+    out
+}
+
+fn split_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if in_quotes && chars.peek() == Some(&'"') => { chars.next(); cur.push('"'); }
+            '"' => in_quotes = !in_quotes,
+            ',' if !in_quotes => { fields.push(std::mem::take(&mut cur)); }
+            _ => cur.push(c),
+        }
+    }
+    fields.push(cur);
+    fields
+}
+
 fn record<T>(r: &mut Imported, res: BoxResult<T>) {
     if let Err(e) = res {
         r.errors.push(e.to_string());

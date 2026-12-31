@@ -139,6 +139,7 @@ const PANELS = {
       c.onchange = () => change(c.checked);
       return setting('', label, c);
     };
+    const pickPw = button(tr('Import passwords from a file…'), () => send('importPasswordsFile'), 'primary');
     const go = button(data.importing ? 'Importing…' : 'Import', () => {
       const what = [importBookmarks && 'bookmarks', importHistory && 'history', importEngine && 'searchengine', importHome && 'homepage', importPasswords && 'passwords'].filter(Boolean).join(',');
       if (what) send('import', importFrom, what);
@@ -153,7 +154,7 @@ const PANELS = {
     return [note, list, box('Bookmarks', importBookmarks, v => importBookmarks = v), box('History', importHistory, v => importHistory = v),
       box('Search engine', importEngine, v => importEngine = v), box('Homepage', importHome, v => importHome = v),
       box('Passwords (shown only)', importPasswords, v => importPasswords = v),
-      el('small', { textContent: tr('Close the other browser first for the best result.') }), go,
+      el('small', { textContent: tr('Close the other browser first for the best result.') }), pickPw, go,
       ...(data.importResult ? [el('p', { className: 'result', textContent: data.importResult })] : []),
       ...pwRows];
   }],
