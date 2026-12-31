@@ -1,13 +1,28 @@
 # NEXT.md — where the night shift left off
 
-Last finished: **Task 12 (Extension support)** — committed on `night` (2f1146c).
-`rs/app/src/extensions.rs` + hidden sites profile + `ext` command + Extensions
-panel. Build clean (zero warnings), all tests pass, not tested in app.
+Last finished: **Task 13 (Feature parity audit)** — the whole C# app is
+ported; every file in `source/src` walks clean. Committed on `night`.
+Task 12 (Extension support) before it (2f1146c).
+
+## Audit result (task 13)
+
+Nothing is missing. `Program/Nav/Store/Features/Blocker/Protection/Import/
+Commands/MainForm.cs` all have working Rust counterparts (file:line detail in
+TODO.md task 13). UI file sets identical (Rust adds logo.ico/logo.svg); panel
+map identical + Rust's `extensions` panel. Rust-only extras: extension
+management, homepage setting, fuller DE localization. Only residue: the in-app
+test pass and the stray `rs/core/src/store.rs.bak-2026-12-29` (no-deletes rule
+— leave it).
 
 ## Open tasks (see TODO.md)
 
-1. **Task 13 — Feature parity audit.** Walk every C# feature in `source/src`
-   and confirm the Rust port implements it; list what's missing.
+1. **Task 14 — In-app test pass.** Run the built exe and walk the features:
+   bar (engines/bangs/suggestions/star), tabs (new/private/duplicate/mute/
+   close-others/menu), panels (bookmarks/history/reading/groups/notes/
+   commands/import/settings/extensions/blocked), settings, filter update,
+   adblock + shield, mini player, full screen, zoom, keys, restore session,
+   reopen closed, import from a browser, pickWallpaper, startup toggle,
+   extension install/toggle/remove.
 
 ## Housekeeping notes
 
