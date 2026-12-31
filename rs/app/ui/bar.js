@@ -1,7 +1,7 @@
 'use strict';
 const address = $('#address');
 for (const [id, name] of [['back','back'],['forward','forward'],['home','home'],['mini','mini'],['menu','menu']]) $('#' + id).append(icon(name));
-let state = null, typed = false, dragged = null, toastTimer = 0, hintKey = '';
+let state = null, typed = false, dragged = null, toastTimer = 0, hintKey = '', seenTabs = new Set();
 function render() {
   const s = state;
   lang = s.lang; translate();
@@ -19,7 +19,9 @@ function render() {
     else mark = el('span', { className: 'dot' });
     const x = el('button', { className: 'x', title: tr('Close') }, icon('close'));
     x.onclick = e => { e.stopPropagation(); send('close', t.id); };
-    const n = el('div', { className: 'tab' + (t.id === s.active ? ' on' : '') + (t.pinned ? ' pinned' : ''), title: name, draggable: true },
+    const isNew = !seenTabs.has(t.id);
+    if (isNew) seenTabs.add(t.id);
+    const n = el('div', { className: 'tab' + (t.id === s.active ? ' on' : '') + (t.pinned ? ' pinned' : '') + (isNew ? ' enter' : ''), title: name, draggable: true }, 
       mark, el('span', { className: 'name', textContent: name }), x);
     n.onclick = () => send('select', t.id);
     n.onauxclick = e => { if (e.button === 1) send('close', t.id); };
