@@ -36,10 +36,14 @@ test pass and the stray `rs/core/src/store.rs.bak-2026-12-29` (no-deletes rule
   owned (pass `ICoreWebView2Profile7` by value, clone for `find`); the
   completed callback can't borrow a local — use `Rc<RefCell<…>>`, clone into
   the callback, `Rc::try_unwrap(...).into_inner()` afterwards.
-- Regenerate the logo with `node rs/app/assets/make_logo.js` (no Python here;
-  `make_logo.py` kept as the reference implementation).
+- The current icon is the user's PNG: `rs/app/assets/user-icon.png` →
+  `node rs/app/assets/make_user_icon.js` writes `rs/app/ui/logo.ico`
+  (16/24/32/48/64/128/256, center-cropped square). The generated
+  night-sky logo is still available via `node rs/app/assets/make_logo.js`.
 - `rs/app/ui/logo.ico` is the runtime icon source; `set_window_icon()` in
-  `rs/app/src/main.rs` loads it (ui folder, then exe dir).
+  `rs/app/src/main.rs` loads it (ui folder, then exe dir), and
+  `rs/app/build.rs` (winresource) embeds it into the PE resources so
+  Explorer shows it too.
 - Rules carried over: work only in the project folder, no deletes / git reset /
   clean / push, no browsing or installs (crates.io OK), no delegates, don't
   rewrite `rs/adblock/src/lib.rs`, don't read other browsers' passwords.
