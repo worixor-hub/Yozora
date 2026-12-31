@@ -38,8 +38,7 @@ function render() {
   $('#tabs').replaceChildren(...tabs, add);
   if (!typed || document.activeElement !== address) { address.value = s.url; typed = false; }
   const key = JSON.stringify(s.suggestions.map(l => l.url));
-  if (key !== hintKey) $('#hints').replaceChildren(...s.suggestions.map(l => el('option', { value: l.url, label: l.title || l.url })));
-  hintKey = key;
+  if (key !== hintKey) { hintKey = key; updateHints(); }
   $('#back').disabled = !s.canBack;
   $('#forward').disabled = !s.canForward;
   $('#reload').disabled = !s.web;
@@ -56,7 +55,22 @@ function render() {
   const mark = s.isPrivate ? 'moon' : !s.web ? 'spark' : s.secure ? 'lock' : 'warn';
   $('#badge').replaceChildren(icon(mark), ...(s.isPrivate ? [tr('Private')] : []));
 }
-address.oninput = () => typed = true;
+function updateHints() {
+  const q = address.value.trim().toLowerCase();
+  if (!state || !q) { $('#hints').replaceChildren(...state ? state.suggestions.map(l => el('option', { value: l.url, label: l.title || l.url })) : []); return; }
+  const seen = new Set(), opts = [];
+  for (const l of state.suggestions) {
+    if ((l.url.toLowerCase().includes(q) || (l.title || '').toLowerCase().includes(q)) && !seen.has(l.url)) { seen.add(l.url); opts.push(el('option', { value: l.url, label: l.title || l.url })); }
+    if (opts.length >= 6) break;
+  }
+  // Recommended completions, e.g. "roblox" -> roblox home / official / wiki.
+  for (const suffix of ['home', 'official', 'wiki', 'studio']) {
+    const v = address.value.trim() + ' ' + suffix;
+    if (!seen.has(v)) { seen.add(v); opts.push(el('option', { value: v, label: v })); }
+  }
+  $('#hints').replaceChildren(...opts);
+}
+address.oninput = () => { typed = true; updateHints(); };
 address.onfocus = () => address.select();
 $('#form').onsubmit = e => { e.preventDefault(); typed = false; address.blur(); send('go', address.value); };
 for (const id of ['back', 'forward', 'reload', 'home', 'star', 'mini', 'menu', 'shield']) $('#' + id).onclick = () => send(id);
