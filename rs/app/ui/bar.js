@@ -37,7 +37,9 @@ function render() {
   $('#progress').classList.toggle('on', !!s.loading);
   $('#tabs').replaceChildren(...tabs, add);
   if (s.active !== lastActive) { lastActive = s.active; hideSuggest(); typed = false; }
-  if (!typed || document.activeElement !== address) { address.value = s.url; typed = false; }
+  // Never clobber text the user is typing: state pushes arrive on navigation
+  // and (previously) on every suggestion fetch, wiping a new query mid-typing.
+  if (!typed) { address.value = s.url; }
   $('#back').disabled = !s.canBack;
   $('#forward').disabled = !s.canForward;
   $('#reload').disabled = !s.web;

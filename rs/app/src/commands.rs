@@ -190,25 +190,52 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
         }
         "open" => tabs::open_url(ptr, Some(a), b == "new", active_private),
         "suggestOpen" => {
-            let q = a.trim().to_lowercase();
-            let mut items: Vec<(String, String)> = Vec::new();
-            if !q.is_empty() && !active_private {
-                let mut seen = std::collections::HashSet::new();
-                for l in app.store.data.bookmarks.iter().chain(app.store.data.history.iter().take(150)) {
-                    if (l.url.to_lowercase().contains(&q) || l.title.to_lowercase().contains(&q)) && seen.insert(l.url.clone()) {
-                        items.push((l.url.clone(), if l.title.is_empty() { l.url.clone() } else { l.title.clone() }));
-                    }
-                    if items.len() >= 6 { break; }
-                }
-                for s in crate::fetch_suggestions(a.trim()) {
-                    if seen.insert(s.clone()) { items.push((s.clone(), s)); }
-                    if items.len() >= 10 { break; }
-                }
+            // Fetch on a worker thread: the old synchronous fetch blocked the UI
+            // thread for seconds, so later keystrokes/tab switches were delayed and
+            // stale results landed after the user had moved on. The generation +
+            // tab + query check drops any result that is no longer current.
+            app.suggest_gen += 1;
+            let gen = app.suggest_gen;
+            app.suggest_query = a.trim().to_string();
+            app.suggest_tab = app.active_id;
+            app.suggest_items.clear();
+            if !a.trim().is_empty() && !active_private {
+                let query = a.trim().to_string();
+                let raw = ptr as usize;
+                std::thread::spawn(move || {
+                    let remote = crate::fetch_suggestions(&query);
+                    let ptr = raw as *mut App;
+                    unsafe { crate::defer_raw(ptr, move || {
+                        let app = &mut *ptr;
+                        if app.suggest_gen != gen || app.suggest_query != query
+                            || app.suggest_tab != app.active_id || app.destroyed {
+                            return;
+                        }
+                        let q = query.to_lowercase();
+                        let mut seen = std::collections::HashSet::new();
+                        let mut items: Vec<(String, String)> = Vec::new();
+                        for l in app.store.data.bookmarks.iter().chain(app.store.data.history.iter().take(150)) {
+                            if (l.url.to_lowercase().contains(&q) || l.title.to_lowercase().contains(&q)) && seen.insert(l.url.clone()) {
+                                items.push((l.url.clone(), if l.title.is_empty() { l.url.clone() } else { l.title.clone() }));
+                            }
+                            if items.len() >= 6 { break; }
+                        }
+                        for s in remote {
+                            if seen.insert(s.clone()) { items.push((s.clone(), s)); }
+                            if items.len() >= 10 { break; }
+                        }
+                        app.suggest_items = items;
+                        push_app(&*ptr);
+                    }); }
+                });
             }
-            app.suggest_items = items;
-            push_app(unsafe { &*ptr });
         }
-        "suggestClose" => { if !app.suggest_items.is_empty() { app.suggest_items.clear(); push_app(unsafe { &*ptr }); } }
+        "suggestClose" => {
+            app.suggest_gen += 1;
+            app.suggest_query.clear();
+            app.suggest_tab = None;
+            if !app.suggest_items.is_empty() { app.suggest_items.clear(); push_app(unsafe { &*ptr }); }
+        }
         "fill" => {
             if let Some(b) = &app.bar { crate::post(&b.core, &serde_json::json!({ "t": "setAddress", "value": a })); }
         }
