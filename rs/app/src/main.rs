@@ -714,7 +714,9 @@ pub fn layout(ptr: *mut App) {
         // floats *over* the page (page stays at the base height) instead of
         // pushing it down. Bring the bar to the front so it covers the page.
         let extra = if !app.suggest_items.is_empty() && !app.full_screen {
-            (app.suggest_items.len().min(6) * 30 + 12) as i32
+            // One row is ~34px tall plus card padding; grow by the real count
+            // (up to 10), not a capped 6, or the last rows get clipped.
+            (app.suggest_items.len() * 36 + 16) as i32
         } else { 0 };
         let base_h = (BAR_HEIGHT * app.scale) as i32;
         let bar_h = base_h + extra;
