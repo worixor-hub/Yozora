@@ -55,29 +55,8 @@ function render() {
   const mark = s.isPrivate ? 'moon' : !s.web ? 'spark' : s.secure ? 'lock' : 'warn';
   $('#badge').replaceChildren(icon(mark), ...(s.isPrivate ? [tr('Private')] : []));
 }
-function showSuggest() {
-  const q = address.value.trim().toLowerCase();
-  const box = $('#suggest');
-  if (!state || !q) { box.hidden = true; send('suggestClose'); return; }
-  const seen = new Set(), items = [];
-  for (const l of state.suggestions) {
-    if ((l.url.toLowerCase().includes(q) || (l.title || '').toLowerCase().includes(q)) && !seen.has(l.url)) { seen.add(l.url); items.push([l.url, l.title || l.url]); }
-    if (items.length >= 6) break;
-  }
-  for (const suffix of ['home', 'official', 'wiki', 'studio']) {
-    const v = address.value.trim() + ' ' + suffix;
-    if (!seen.has(v)) { seen.add(v); items.push([v, v]); }
-  }
-  if (!items.length) { box.hidden = true; send('suggestClose'); return; }
-  box.replaceChildren(...items.map(([value, label]) => {
-    const row = el('button', { className: 'sg' }, el('span', { textContent: label }));
-    row.onclick = () => { address.value = value; address.focus(); hideSuggest(); };
-    return row;
-  }));
-  box.hidden = false;
-  send('suggestOpen');
-}
-function hideSuggest() { $('#suggest').hidden = true; send('suggestClose'); }
+function showSuggest() { if (address.value.trim()) send('suggestOpen', address.value); else hideSuggest(); }
+function hideSuggest() { send('suggestClose'); }
 address.oninput = () => { typed = true; showSuggest(); };
 address.addEventListener('focus', showSuggest);
 address.addEventListener('blur', () => setTimeout(hideSuggest, 150));
@@ -89,6 +68,7 @@ bridge && bridge.addEventListener('message', e => {
   const m = e.data;
   if (m.t === 'state') { state = m; render(); }
   if (m.t === 'focus') { typed = false; address.focus(); address.select(); }
+  if (m.t === 'setAddress') { address.value = m.value; address.focus(); }
   if (m.t === 'toast') {
     $('#toast').textContent = m.text; $('#toast').hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 3500);

@@ -157,6 +157,7 @@ pub fn push_app(app: &App) {
             "tabs": tab_list(app),
             "blocked": app.blocked_url,
             "startup": crate::platform_startup_enabled(),
+            "suggest": app.suggest_items.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect::<Vec<_>>(),
             "extensions": exts,
         }),
     );
@@ -187,8 +188,29 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
             tabs::open_url(ptr, resolved, b == "new", active_private);
         }
         "open" => tabs::open_url(ptr, Some(a), b == "new", active_private),
-        "suggestOpen" => { if !app.suggest_open { app.suggest_open = true; crate::layout(ptr); } }
-        "suggestClose" => { if app.suggest_open { app.suggest_open = false; crate::layout(ptr); } }
+        "suggestOpen" => {
+            let q = a.trim().to_lowercase();
+            let mut items: Vec<(String, String)> = Vec::new();
+            if !q.is_empty() && !active_private {
+                let mut seen = std::collections::HashSet::new();
+                for l in app.store.data.bookmarks.iter().chain(app.store.data.history.iter().take(150)) {
+                    if (l.url.to_lowercase().contains(&q) || l.title.to_lowercase().contains(&q)) && seen.insert(l.url.clone()) {
+                        items.push((l.url.clone(), if l.title.is_empty() { l.url.clone() } else { l.title.clone() }));
+                    }
+                    if items.len() >= 6 { break; }
+                }
+                for suffix in ["home", "official", "wiki", "studio"] {
+                    let v = format!("{} {}", a.trim(), suffix);
+                    if seen.insert(v.clone()) { items.push((v.clone(), v)); }
+                }
+            }
+            app.suggest_items = items;
+            push_app(unsafe { &*ptr });
+        }
+        "suggestClose" => { if !app.suggest_items.is_empty() { app.suggest_items.clear(); push_app(unsafe { &*ptr }); } }
+        "fill" => {
+            if let Some(b) = &app.bar { crate::post(&b.core, &serde_json::json!({ "t": "setAddress", "value": a })); }
+        }
         "newtab" => tabs::new_tab(ptr, false),
         "private" => tabs::new_tab(ptr, true),
         "select" => {

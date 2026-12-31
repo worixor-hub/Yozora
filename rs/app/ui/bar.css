@@ -12,11 +12,6 @@ button:hover{background:#ffffff18}button:disabled{opacity:.3;cursor:default;back
 @keyframes tabIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .tab.closing{animation:tabOut .15s ease-in forwards}
 @keyframes tabOut{to{opacity:0;transform:translateX(6px)}}
-#suggest{margin:6px 8px 0;padding:4px;border:1px solid var(--accent);border-radius:12px;background:#141428ee;box-shadow:0 8px 24px #000a;animation:suggestIn .18s ease-out}
-#suggest .sg{display:flex;width:100%;text-align:left;padding:7px 10px;border:0;background:transparent;color:#fff;font:inherit;border-radius:8px;transition:transform .12s ease,background .12s}
-#suggest .sg:hover{transform:scale(1.04);background:var(--accent)}
-@keyframes suggestIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion: reduce){#suggest,#suggest .sg{animation:none!important;transition:none!important;transform:none!important}}
 #progress{height:2px;background:transparent;overflow:hidden}
 #progress i{display:block;height:100%;width:0;background:var(--accent);transition:none}
 #progress.on i{animation:progSlide 1.1s ease-in-out infinite}
