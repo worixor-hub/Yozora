@@ -9,9 +9,14 @@ name = "yozora"
 path = "src/main.rs"
 
 [dependencies]
+serde = { workspace = true }
 serde_json = { workspace = true }
 ureq = "2"
 webview2-com = "0.39"
+# Night task 12: #[completed_callback] for the extension APIs.
+webview2-com-macros = "0.8"
+# The `#[implement]` attribute its `#[completed_callback]` expansion uses.
+windows-core = "0.62"
 # Direct dep so the runtime pre-check can call GetAvailableCoreWebView2BrowserVersionString
 # (webview2-com itself only re-exports Microsoft::...; same version cargo resolves anyway).
 webview2-com-sys = "0.39"

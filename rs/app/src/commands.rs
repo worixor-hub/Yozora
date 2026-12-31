@@ -20,7 +20,7 @@ use yozora_core::{
     store::{Group, Link, Store},
 };
 
-use crate::{defer, free_wstr, loc, post, set_wstr, tabs, toast, wstr, App};
+use crate::{defer, extensions, free_wstr, loc, post, set_wstr, tabs, toast, wstr, App};
 
 // ---------- host -> JS state ----------
 
@@ -127,6 +127,14 @@ pub fn push_app(app: &App) {
         Vec::new()
     };
     let rules = app.blocker.as_ref().map(|b| b.rules).unwrap_or(0);
+    // Night task 12: the list is only fetched while the extensions panel is
+    // open, so opening a tab never pays for it.
+    let exts: Vec<extensions::ExtInfo> =
+        if app.panel == "extensions" && app.ext_ctl.is_some() {
+            extensions::list(app).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
 
     post(
         &a.core,
@@ -149,6 +157,7 @@ pub fn push_app(app: &App) {
             "tabs": tab_list(app),
             "blocked": app.blocked_url,
             "startup": crate::platform_startup_enabled(),
+            "extensions": exts,
         }),
     );
 }
@@ -267,6 +276,9 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
             let next = if app.panel == a { "" } else { a.as_str() };
             if next == "import" {
                 app.import_result.clear();
+            }
+            if next == "extensions" {
+                let _ = extensions::ensure_controller(ptr);
             }
             let next = next.to_string();
             tabs::show_panel(ptr, &next);
@@ -410,6 +422,19 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
             tabs::save_and_push(ptr);
         }
         "mini" => mini(ptr, active_id, false),
+        // Night task 12: manage browser extensions on the "sites" profile.
+        "ext" => {
+            let r = match a.as_str() {
+                "install" => extensions::install(ptr, &b),
+                "toggle" => extensions::toggle(ptr, &b),
+                "remove" => extensions::remove(ptr, &b),
+                _ => Ok(()),
+            };
+            if let Err(e) = r {
+                toast(app, &e.0);
+            }
+            crate::push_app(app);
+        }
         "action" => {
             app.panel.clear();
             tabs::show_active(ptr);

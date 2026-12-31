@@ -1040,11 +1040,14 @@ dependencies = [
 name = "yozora-app"
 version = "2.0.0"
 dependencies = [
+ "serde",
  "serde_json",
  "ureq",
  "webview2-com",
+ "webview2-com-macros",
  "webview2-com-sys",
  "windows",
+ "windows-core",
  "yozora-adblock",
  "yozora-core",
  "yozora-importer",

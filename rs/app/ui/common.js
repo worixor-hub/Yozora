@@ -30,7 +30,10 @@ const DE = {
  'Ad and tracker blocker':'Werbe- und Tracker-Blocker','filter rules loaded':'Filterregeln geladen','Update filter lists':'Filterlisten aktualisieren','Updating…':'Wird aktualisiert…',
  'Offer to save passwords':'Passwörter speichern anbieten','Your name':'Dein Name','Good morning':'Guten Morgen','Good afternoon':'Guten Tag','Good evening':'Guten Abend',
  'Appearance':'Aussehen','Privacy':'Datenschutz','General':'Allgemein','Showing the first 300. Use the filter to find more.':'Es werden die ersten 300 angezeigt. Mit dem Filter findest du mehr.',
- 'Shield on: click to allow ads on this site':'Schutz an: Klick erlaubt Werbung auf dieser Seite','Shield off: click to block ads here':'Schutz aus: Klick blockiert Werbung hier'
+ 'Shield on: click to allow ads on this site':'Schutz an: Klick erlaubt Werbung auf dieser Seite','Shield off: click to block ads here':'Schutz aus: Klick blockiert Werbung hier',
+ 'Browser extensions':'Browser-Erweiterungen','Extensions':'Erweiterungen','Extension folder…':'Erweiterungsordner…','Install':'Installieren','Remove':'Entfernen',
+ 'No extensions installed yet.':'Noch keine Erweiterungen installiert.',
+ 'Unpacked extensions (like Bitwarden) run in normal tabs on the sites profile. Point this at the folder that contains manifest.json.':'Entpackte Erweiterungen (wie Bitwarden) laufen in normalen Tabs im Sites-Profil. Zeige auf den Ordner, der manifest.json enthält.'
 };
 const ICONS = {
   back: 'M15 5l-7 7 7 7', forward: 'M9 5l7 7-7 7', reload: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5', stop: 'M6 6l12 12M18 6L6 18',

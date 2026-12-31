@@ -10,7 +10,11 @@
 
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+extern crate webview2_com_macros;
+
 mod commands;
+mod extensions;
 mod tabs;
 
 use std::{
@@ -95,6 +99,14 @@ impl From<std::io::Error> for Fail {
 }
 pub type R<T> = std::result::Result<T, Fail>;
 
+// ---------- webview2-com-macros host contract ----------
+// `#[completed_callback]` expands code that refers to `crate::Result`,
+// `crate::Error::WindowsError` and `crate::wait_with_pump`, and its
+// `wait_for_async_operation` returns `crate::Result<()>` whose error is
+// the *channel* error — so the alias must be webview2_com's own.
+pub type Result<T> = webview2_com::Result<T>;
+pub use webview2_com::{Error, wait_with_pump};
+
 // ---------- app state ----------
 
 pub struct Internal {
@@ -121,6 +133,9 @@ pub struct App {
     pub env: Option<ICoreWebView2Environment>,
     pub bar: Option<Internal>,
     pub appw: Option<Internal>,
+    /// Night task 12: hidden "sites" controller whose only job is to hand us
+    /// the profile handle for extension management.
+    pub ext_ctl: Option<Internal>,
     pub tabs: Vec<tabs::Tab>,
     pub closed: Vec<Saved>,
     pub active_id: Option<i64>,
@@ -417,7 +432,7 @@ fn main() {
 /// C# Program.cs try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }.
 /// webview2-com only re-exports the COM interfaces, so this goes through its
 /// transitive webview2-com-sys binding (static link against WebView2Loader).
-fn check_webview2_runtime() -> Result<(), String> {
+fn check_webview2_runtime() -> std::result::Result<(), String> {
     use webview2_com_sys::Microsoft::Web::WebView2::Win32::*;
     unsafe {
         let mut version: windows::core::PWSTR = windows::core::PWSTR(std::ptr::null_mut());
@@ -583,6 +598,7 @@ fn run() -> R<()> {
             env: None,
             bar: None,
             appw: None,
+            ext_ctl: None,
             tabs: Vec::new(),
             closed: Vec::new(),
             active_id: None,
@@ -830,6 +846,12 @@ extern "system" fn pane_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
 fn create_environment(folder: &str) -> R<ICoreWebView2Environment> {
     let (tx, rx) = mpsc::channel();
     let folder_owned = String::from(folder);
+    // Night task 12: browser extensions (Bitwarden & friends) are only
+    // available when this is set at environment creation time.
+    let opts = webview2_com::CoreWebView2EnvironmentOptions::default();
+    unsafe { opts.set_are_browser_extensions_enabled(true) };
+    // The factory wants the interface type, not the plain struct.
+    let opts: ICoreWebView2EnvironmentOptions = opts.into();
     CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
         Box::new(move |handler| unsafe {
             let pw = wstr(&folder_owned);
@@ -837,7 +859,7 @@ fn create_environment(folder: &str) -> R<ICoreWebView2Environment> {
             let r = CreateCoreWebView2EnvironmentWithOptions(
                 Option::<&windows::core::PCWSTR>::None,
                 pw,
-                Option::<&ICoreWebView2EnvironmentOptions>::None,
+                Some(&opts),
                 &handler,
             )
             .map_err(webview2_com::Error::WindowsError);
@@ -1553,7 +1575,7 @@ pub fn on_update_filters(ptr: *mut App) {
         // thread inside defer_raw (same contract as load_filters_async / RunImport).
         let raw = ptr as usize;
         std::thread::spawn(move || {
-            let outcome: Result<(), String> = (|| {
+            let outcome: std::result::Result<(), String> = (|| {
                 use std::io::Read;
                 // C#: Task.Delay(60000) cap -> ureq total request timeout.
                 let agent = ureq::AgentBuilder::new()

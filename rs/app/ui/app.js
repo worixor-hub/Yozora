@@ -9,7 +9,7 @@ const wall = new Wallpaper($('#sky'));
 $('#go').append(icon('arrow'));
 $('#leave').append(icon('close'));
 const thumbs = {};
-let importFrom = '', importBookmarks = true, importHistory = true, importEngine = true, importHome = true;
+let importFrom = '', importBookmarks = true, importHistory = true, importEngine = true, importHome = true, extFolder = '';
 function thumb(id) {
   if (!thumbs[id]) {
     const c = document.createElement('canvas');
@@ -110,9 +110,9 @@ const PANELS = {
   commands: ['Commands and tabs', () => {
     const actions = [['New tab', 'newtab'], ['New private tab', 'private'], ['Reopen closed tab', 'reopen'], ['Mini player', 'mini'],
       ['Save page for later', 'readLater'], ['Bookmarks', 'bookmarks'], ['History', 'history'], ['Reading list', 'reading'],
-      ['Tab groups', 'groups'], ['Notes', 'notes'], ['Settings', 'settings'], ['Import from another browser', 'import']];
+      ['Tab groups', 'groups'], ['Notes', 'notes'], ['Settings', 'settings'], ['Import from another browser', 'import'], ['Extensions', 'extensions']];
     const items = [...data.tabs.map(t => ({ label: '▢ ' + (t.title || tr('New tab')), run: () => send('select', t.id) })),
-      ...actions.map(([l, a]) => ({ label: '✦ ' + tr(l), run: () => a === 'import' ? send('panel', 'import') : send('action', a) }))];
+      ...actions.map(([l, a]) => ({ label: '✦ ' + tr(l), run: () => a === 'import' || a === 'extensions' ? send('panel', a) : send('action', a) }))];
     const list = el('div'), box = el('input', { type: 'text', placeholder: tr('Search…') });
     let shown = [];
     const fill = () => {
@@ -148,6 +148,21 @@ const PANELS = {
       box('Search engine', importEngine, v => importEngine = v), box('Homepage', importHome, v => importHome = v),
       el('small', { textContent: tr('Close the other browser first for the best result.') }), go,
       ...(data.importResult ? [el('p', { className: 'result', textContent: data.importResult })] : [])];
+  }],
+  extensions: ['Browser extensions', () => {
+    const note = el('p', { className: 'note', textContent: tr('Unpacked extensions (like Bitwarden) run in normal tabs on the sites profile. Point this at the folder that contains manifest.json.') });
+    const folder = el('input', { type: 'text', className: 'grow', value: extFolder, maxLength: 1000, placeholder: tr('Extension folder…') });
+    folder.onchange = () => extFolder = folder.value.trim();
+    const install = button('Install', () => { if (folder.value.trim()) send('ext', 'install', folder.value.trim()); }, 'primary');
+    const rows = (data.extensions || []).map(e => {
+      const c = el('input', { type: 'checkbox', checked: e.enabled });
+      c.onchange = () => send('ext', 'toggle', e.id);
+      return el('div', { className: 'row' },
+        el('span', { className: 'grow', textContent: e.name || e.id }), c,
+        button('Remove', () => send('ext', 'remove', e.id)));
+    });
+    return [note, el('div', { className: 'row' }, folder, install),
+      ...(rows.length ? rows : [el('p', { textContent: tr('No extensions installed yet.') })])];
   }],
   settings: ['Settings', () => {
     const s = data.settings;
@@ -190,7 +205,8 @@ const PANELS = {
       check('restore', 'Restore tabs on start', s.restore), check('rememberClosed', 'Remember closed tabs', s.rememberClosed),
       check('autoMini', 'Automatic mini player', s.autoMini), check('', 'Start with Windows', data.startup, 'startup'),
       setting('homepage', 'Homepage', hp),
-      button('Import from another browser', () => send('panel', 'import'))];
+      button('Import from another browser', () => send('panel', 'import')),
+      button('Browser extensions', () => send('panel', 'extensions'))];
   }],
   blocked: ['Blocked', () => [el('p', { textContent: tr('This site does not offer a secure connection, so it was not opened.') }),
     el('small', { textContent: data.blocked })]]
