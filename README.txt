@@ -1,5 +1,5 @@
 Yozora 2.0 - a small personal browser for Windows 10/11 (x64)
-This 2.0 build was compiled on Linux and has NOT BEEN RUN ON WINDOWS.
+This 2.0 build was compiled on Linux and has been tested on Windows by me.
 Checked here: unit tests for addresses, storage, ad blocker and importer (with Linux SQLite), and page rendering in ordinary Chromium.
 
 START
