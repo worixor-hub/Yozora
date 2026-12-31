@@ -29,7 +29,7 @@ button:hover{background:#ffffff18}button:disabled{opacity:.3;cursor:default;back
 #add{width:33px;flex:none}
 #nav{display:flex;align-items:center;gap:3px;padding:7px 8px;height:50px}
 #nav>button{min-width:35px;height:34px}
-#form{flex:1;display:flex;align-items:center;background:#ffffff10;border:1px solid #ffffff14;border-radius:18px;height:36px;padding:0 5px 0 13px;margin:0 4px;transition:border-color .15s,box-shadow .15s}
+#form{flex:1;display:flex;align-items:center;background:#ffffff10;border:1px solid #ffffff14;border-radius:999px;height:36px;padding:0 5px 0 13px;margin:0 4px;transition:border-color .15s,box-shadow .15s}
 #form:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px #ffffff12}
 #address{flex:1;background:none;border:0;outline:0;color:inherit;font:inherit;min-width:0}
 #badge{display:flex;align-items:center;gap:5px;margin-right:9px;color:var(--accent);white-space:nowrap}
@@ -40,8 +40,10 @@ button:hover{background:#ffffff18}button:disabled{opacity:.3;cursor:default;back
 #shield.on{color:var(--accent)}#shield.on .i{fill:#ffffff14}
 #shield.off{opacity:.55}
 #shield b{font-size:11px;font-weight:600}
-#suggest{position:absolute;left:8px;right:8px;top:97px;padding:6px;border-radius:14px;border:1px solid var(--accent);background:#141428ee;box-shadow:0 12px 32px #000a;z-index:5}
-#suggest .sg{display:flex;width:100%;text-align:left;padding:7px 12px;border:0;background:transparent;color:#fff;font:inherit;border-radius:10px}
-#suggest .sg:hover{background:var(--accent)}
+#suggest{position:absolute;left:50%;transform:translateX(-50%);top:96px;width:min(760px,94vw);padding:6px;border-radius:22px;border:1px solid var(--accent);background:#141428e6;box-shadow:0 12px 32px #000a,0 0 0 3px #ffffff10,0 0 24px var(--accent)33;backdrop-filter:blur(8px);z-index:5;animation:suggestIn .18s ease-out}
+@keyframes suggestIn{from{opacity:0;transform:translateX(-50%) translateY(-4px)}to{opacity:1;transform:translateX(-50%)}}
+#suggest .sg{display:flex;width:100%;text-align:left;padding:8px 14px;border:0;background:transparent;color:#fff;font:inherit;border-radius:999px;transition:background .12s,transform .12s}
+#suggest .sg:hover{background:var(--accent);transform:scale(1.02)}
+@media (prefers-reduced-motion: reduce){#suggest{animation:none}}
 #toast{position:fixed;right:10px;top:49px;background:#2a2f55;padding:8px 14px;border-radius:10px;box-shadow:0 4px 14px #0008;max-width:70vw}
 [hidden]{display:none!important}

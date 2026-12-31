@@ -710,15 +710,22 @@ pub fn layout(ptr: *mut App) {
         let app = &*ptr;
         let mut rc = RECT::default();
         let _ = WindowsAndMessaging::GetClientRect(app.hwnd, &mut rc);
-        // Grow the bar while suggestion rows are shown so the dropdown fits
-        // below the address box instead of being clipped by the fixed height.
+        // While suggestion rows are shown, grow the bar pane so the dropdown
+        // floats *over* the page (page stays at the base height) instead of
+        // pushing it down. Bring the bar to the front so it covers the page.
         let extra = if !app.suggest_items.is_empty() && !app.full_screen {
             (app.suggest_items.len().min(6) * 30 + 12) as i32
         } else { 0 };
-        let bar_h = (BAR_HEIGHT * app.scale) as i32 + extra;
+        let base_h = (BAR_HEIGHT * app.scale) as i32;
+        let bar_h = base_h + extra;
         let flags = WindowsAndMessaging::SWP_NOZORDER | WindowsAndMessaging::SWP_NOACTIVATE;
         if !app.full_screen {
-            let _ = WindowsAndMessaging::SetWindowPos(app.bar_pane, None, 0, 0, rc.right, bar_h, flags);
+            let _ = WindowsAndMessaging::SetWindowPos(
+                app.bar_pane,
+                if extra > 0 { Some(WindowsAndMessaging::HWND_TOP) } else { None },
+                0, 0, rc.right, bar_h,
+                if extra > 0 { WindowsAndMessaging::SWP_NOACTIVATE } else { flags },
+            );
             if let Some(b) = &app.bar {
                 let _ = b.controller.SetBounds(RECT {
                     left: 0,
@@ -728,7 +735,7 @@ pub fn layout(ptr: *mut App) {
                 });
             }
         }
-        let page_y = if app.full_screen { 0 } else { bar_h };
+        let page_y = if app.full_screen { 0 } else { base_h };
         let page_h = (rc.bottom - page_y).max(0);
         let _ = WindowsAndMessaging::SetWindowPos(
             app.app_pane,
@@ -747,7 +754,7 @@ pub fn layout(ptr: *mut App) {
                 bottom: page_h,
             });
         }
-        tabs::layout_tab_panes(app, rc.right, rc.bottom, bar_h);
+        tabs::layout_tab_panes(app, rc.right, rc.bottom, base_h);
     }
 }
 
