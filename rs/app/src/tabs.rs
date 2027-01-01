@@ -65,6 +65,8 @@ pub struct Tab {
     pub creating: bool,
     /// Pending URL to navigate to once async view creation completes.
     pub pending_nav: Option<String>,
+    /// Pending HTML string (local image viewer) to render once async view creation completes.
+    pub pending_html: Option<String>,
     /// Last http->https upgrade URL, to break redirect loops.
     pub upgraded: Option<String>,
     pub navigating: String,
@@ -88,6 +90,7 @@ impl Tab {
             core: None,
             creating: false,
             pending_nav: None,
+            pending_html: None,
             upgraded: None,
             navigating: String::new(),
             page_host: String::new(),
@@ -110,6 +113,7 @@ impl Tab {
         }
         self.creating = false;
         self.pending_nav = None;
+        self.pending_html = None;
     }
 
     pub fn audio(&self) -> bool {
@@ -222,19 +226,32 @@ pub fn open_url(ptr: *mut App, url: Option<String>, in_new_tab: bool, is_private
     };
 
     app.panel.clear();
+    let image_html = local_image_viewer(&url);
     let needs_create = {
         let Some(t) = tab_by_id_mut(app, target_id) else { return };
         t.home = false;
         t.url = url.clone();
         t.upgraded = None;
         if let Some(core) = &t.core {
-            navigate_core(core, &url);
+            if let Some(html) = &image_html {
+                navigate_to_string(core, html);
+            } else {
+                navigate_core(core, &url);
+            }
             false
         } else if t.creating {
-            t.pending_nav = Some(url.clone());
+            if let Some(html) = image_html {
+                t.pending_html = Some(html);
+            } else {
+                t.pending_nav = Some(url.clone());
+            }
             false
         } else {
-            t.pending_nav = Some(url.clone());
+            if let Some(html) = image_html {
+                t.pending_html = Some(html);
+            } else {
+                t.pending_nav = Some(url.clone());
+            }
             true
         }
     };
@@ -673,6 +690,65 @@ pub fn navigate_core(core: &ICoreWebView2, url: &str) {
     }
 }
 
+pub fn navigate_to_string(core: &ICoreWebView2, html: &str) {
+    unsafe {
+        let pw = wstr(html);
+        set_wstr(pw, html);
+        let _ = core.NavigateToString(pw);
+        free_wstr(pw);
+    }
+}
+
+/// If `url` is a local image file, return a viewer page embedding the file bytes.
+/// WebView2's own file:// navigation reports "not found" for arbitrary dropped files,
+/// so images are rendered from memory instead of via a file URL.
+pub fn local_image_viewer(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    let path = rest.strip_prefix('/')?;
+    let decoded = percent_decode(path);
+    let lower = decoded.to_lowercase();
+    let mime = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".bmp") {
+        "image/bmp"
+    } else if lower.ends_with(".avif") {
+        "image/avif"
+    } else {
+        return None;
+    };
+    let win_path = decoded.replace('/', r"\");
+    let bytes = std::fs::read(&win_path).ok()?;
+    let name = decoded.rsplit('/').next().unwrap_or("").replace('<', "&lt;").replace('>', "&gt;");
+    Some(format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><style>body{{margin:0;background:#11111a;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;color:#ddd}}img{{max-width:96vw;max-height:92vh;border-radius:12px}}p{{margin:10px}}</style></head><body><p>{name}</p><img src="data:{mime};base64,{}" alt=""></body></html>"#,
+        crate::commands::base64_encode(&bytes)
+    ))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Create a child HWND pane + WebView2 controller asynchronously (safe inside event callbacks
 /// such as NewWindowRequested, because it never pumps a nested modal loop).
 pub fn create_tab_view_async(
@@ -883,7 +959,7 @@ fn finish_tab_view(
 
     wire_site_events(ptr, tab_id, &core)?;
 
-    let pending_nav = {
+    let (pending_nav, pending_html) = {
         let app = unsafe { &mut *ptr };
         let Some(t) = tab_by_id_mut(app, tab_id) else {
             unsafe {
@@ -895,7 +971,7 @@ fn finish_tab_view(
         t.controller = Some(ctrl);
         t.core = Some(core.clone());
         t.creating = false;
-        t.pending_nav.take()
+        (t.pending_nav.take(), t.pending_html.take())
     };
 
     if let Some((args, _)) = new_window {
@@ -903,6 +979,8 @@ fn finish_tab_view(
             let _ = args.SetNewWindow(&core);
         }
         select_tab(ptr, tab_id);
+    } else if let Some(html) = pending_html {
+        navigate_to_string(&core, &html);
     } else if let Some(url) = pending_nav {
         navigate_core(&core, &url);
     }
