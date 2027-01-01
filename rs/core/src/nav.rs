@@ -122,7 +122,16 @@ pub fn resolve(input: &str, engine: &str) -> Option<String> {
 fn local_file_url(s: &str) -> Option<String> {
     if s.len() >= 7 && s[..7].eq_ignore_ascii_case("file://") {
         let u = Url::parse(s).ok()?;
-        if u.scheme() != "file" || !u.path().starts_with('/') {
+        if u.scheme() != "file" {
+            return None;
+        }
+        // file://C:/x (drive as host) -> file:///C:/x
+        if let Some(host) = u.host_str() {
+            if host.len() == 1 && host.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && u.path().starts_with('/') {
+                return Some(format!("file:///{}{}", host.to_uppercase(), u.path()));
+            }
+        }
+        if !u.path().starts_with('/') {
             return None;
         }
         return Some(u.as_str().to_string());
@@ -240,6 +249,7 @@ mod tests {
         assert_eq!(resolve("C:\\Users\\me\\pic.png", "ddg").unwrap(), "file:///C:/Users/me/pic.png");
         assert_eq!(resolve("C:/Users/me/my pic.png", "ddg").unwrap(), "file:///C:/Users/me/my%20pic.png");
         assert_eq!(resolve("file:///C:/x.png", "ddg").unwrap(), "file:///C:/x.png");
+        assert_eq!(resolve("file://C:/x.png", "ddg").unwrap(), "file:///C:/x.png");
         assert!(allowed("file:///C:/x.png"));
         assert!(!allowed("file://yozora.invalid/x.png"));
     }

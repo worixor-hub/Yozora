@@ -189,7 +189,12 @@ pub fn command(ptr: *mut App, from_bar: bool, c: String, a: String, b: String) {
             let resolved = nav::resolve(&a, &engine);
             tabs::open_url(ptr, resolved, b == "new", active_private);
         }
-        "open" => tabs::open_url(ptr, Some(a), b == "new", active_private),
+        "open" => {
+            // Normalize like `go` does: dropped file URIs may arrive as
+            // file://C:/... or with spaces, which allowed() would reject raw.
+            let u = nav::resolve(&a, &engine).unwrap_or(a);
+            tabs::open_url(ptr, Some(u), b == "new", active_private);
+        }
         "suggestOpen" => {
             // Fetch on a worker thread: the old synchronous fetch blocked the UI
             // thread for seconds, so later keystrokes/tab switches were delayed and
